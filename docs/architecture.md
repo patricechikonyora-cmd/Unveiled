@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phases 0–3 built (foundation, matching, love letters, date operations, safety, feedback, reveal, API). See `product-blueprint.md` for product rules and `decisions/` for recorded decisions.
+Status: Phases 0–4 built (foundation, matching, love letters, date operations, safety, feedback, reveal, Second Chance, relationships, API). See `product-blueprint.md` for product rules and `decisions/` for recorded decisions.
 
 ## Shape
 

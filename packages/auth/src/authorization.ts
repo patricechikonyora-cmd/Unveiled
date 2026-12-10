@@ -19,6 +19,8 @@ export const PERMISSIONS = [
   'staff:manage_roles',
   'metrics:read_aggregate',
   'matching:run',                // run the matching batch and the stage-expiry job
+  'weddings:read_referrals',     // couples who BOTH consented to EverVow Weddings contact
+  'stories:read',                // couples who BOTH consented to share their story
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -32,7 +34,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   moderator: ['moderation:review_content'],
   verifier: ['verification:review'],
   safety: ['safety:read_reports', 'safety:restrict_account'],
-  admin: ['staff:manage_roles', 'metrics:read_aggregate', 'matching:run'],
+  admin: ['staff:manage_roles', 'metrics:read_aggregate', 'matching:run', 'stories:read'],
+  weddings: ['weddings:read_referrals'],
 };
 
 /** Permissions that expose personal data or restrict members: require a stated reason and an audit record. */
@@ -44,6 +47,8 @@ export const SENSITIVE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission
   'safety:restrict_account',
   'staff:manage_roles',
   'matching:run',
+  'weddings:read_referrals',
+  'stories:read',
 ]);
 
 export interface AuthorizationDecision {

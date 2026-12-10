@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   ageOn, isAdult, canTransition, assertTransition, MATCH_STAGES, ACCOUNT_STATUSES, ROLES,
   canViewPrivateProfile, viewDecisions,
@@ -75,13 +75,14 @@ test('sealed decisions: revealed when both decide or the window closes', () => {
 });
 
 test('enums: TypeScript vocabularies match the SQL migrations', () => {
-  const sql = [1, 2, 3].map((n) => readFileSync(new URL(`../../db/migrations/000${n}_${
-    ['accounts_and_auth', 'profiles_and_privacy', 'matching_foundation'][n - 1]}.sql`, import.meta.url), 'utf8'))
-    .join('\n').replace(/--[^\n]*/g, '');
+  const dir = new URL('../../db/migrations/', import.meta.url);
+  const sql = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+    .map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n').replace(/--[^\n]*/g, '');
   const enumValues = (name: string) => {
     const m = sql.match(new RegExp(`CREATE TYPE ${name} AS ENUM \\(([^;]+)\\);`));
     assert.ok(m, `enum ${name} present`);
-    return [...m[1]!.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+    const added = [...sql.matchAll(new RegExp(`ALTER TYPE ${name} ADD VALUE (?:IF NOT EXISTS )?'([a-z_]+)'`, 'g'))].map((x) => x[1]);
+    return [...[...m[1]!.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]), ...added];
   };
   assert.deepEqual(enumValues('account_status'), [...ACCOUNT_STATUSES]);
   assert.deepEqual(enumValues('staff_role'), [...ROLES]);

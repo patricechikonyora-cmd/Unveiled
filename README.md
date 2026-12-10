@@ -2,7 +2,7 @@
 
 A guided, intentional relationship platform: one match at a time, three love letters each, a coordinated blind date, and profiles revealed only after mutual consent. No swiping.
 
-**Status:** Phases 0–3 built: foundation, matching, love letters, date coordination, safety, feedback and profile reveal, with an API. No production services, no real users. See `docs/status-phase-3.md`.
+**Status:** Phases 0–4 built: foundation, matching, love letters, date coordination, safety, feedback, profile reveal, relationship mode, milestones, EverVow Weddings referrals and Second Chance, with an API. No production services, no real users. See `docs/status-phase-4.md`.
 
 ## Layout
 
