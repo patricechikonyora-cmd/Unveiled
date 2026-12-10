@@ -12,6 +12,8 @@ import {
 } from '../../../packages/validation/src/index.ts';
 import { viewDecisions, type Actor, type Role, type AccountStatus } from '../../../packages/domain/src/index.ts';
 import { allocateMatches, DIMENSIONS, pairKey, type Candidate } from '../../../packages/matching/src/index.ts';
+import { HttpError, type Ctx, type Handler, type RouteHelpers } from './route-types.ts';
+import { phase3Routes, dateViewFor } from './phase3-routes.ts';
 
 export interface ApiConfig {
   readonly db: Db;
@@ -24,18 +26,6 @@ export interface ApiConfig {
 }
 
 // ---- HTTP plumbing ------------------------------------------------------------------------------------------
-
-class HttpError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly details: string[] | undefined;
-  constructor(status: number, code: string, message: string, details?: string[]) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-}
 
 const MAX_BODY = 16 * 1024;
 
@@ -105,15 +95,7 @@ class RateLimiter {
 
 // ---- Server -------------------------------------------------------------------------------------------------
 
-interface Ctx {
-  req: IncomingMessage;
-  res: ServerResponse;
-  body: Record<string, unknown>;
-  params: Record<string, string>;
-  clientKey: string;
-}
 
-type Handler = (ctx: Ctx) => Promise<void>;
 
 export function createApi(config: ApiConfig): Server {
   const { db, sessionPepper } = config;
@@ -165,7 +147,8 @@ export function createApi(config: ApiConfig): Server {
   /** Authorize a staff permission and ALWAYS write an audit record, allowed or not. */
   async function requireStaff(ctx: Ctx, permission: Permission, subject: { type: string; id?: string }): Promise<Actor> {
     const actor = await requireActor(ctx);
-    const reason = typeof ctx.body['reason'] === 'string' ? ctx.body['reason'] : undefined;
+    const header = ctx.req.headers['x-access-reason'];
+    const reason = typeof ctx.body['reason'] === 'string' ? ctx.body['reason'] : typeof header === 'string' ? header : undefined;
     const decision = authorize(actor, permission, reason);
     await q(`INSERT INTO audit_events (actor_id, action, subject_type, subject_id, reason, allowed)
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
@@ -194,6 +177,8 @@ export function createApi(config: ApiConfig): Server {
     if (!match) throw new HttpError(404, 'no_active_match', 'You do not have an active match.');
     return { actor, match };
   }
+
+  const helpers: RouteHelpers = { q, requireActor, requireMatch, requireStaff, send, now };
 
   // ---- Routes -----------------------------------------------------------------------------------------------
 
@@ -341,6 +326,7 @@ export function createApi(config: ApiConfig): Server {
             ? viewDecisions(actor.accountId, m.other_id,
               decisions.map((d) => ({ accountId: d.account_id, decision: d.decision })), false)
             : null,
+          date: await dateViewFor(helpers, m.match_id, actor.accountId, m.other_id, m.stage),
         },
       });
     },
@@ -448,6 +434,8 @@ export function createApi(config: ApiConfig): Server {
       send(ctx.res, 200, { expired: r!.expire_due_matches });
     },
   };
+
+  Object.assign(routes, phase3Routes(helpers));
 
   function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
     const exact = routes[`${method} ${path}`];

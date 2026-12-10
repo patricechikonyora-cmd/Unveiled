@@ -21,12 +21,19 @@ Phase 0–1 status. Items marked *planned* are specified in the blueprint but no
 | Safety reports retained after either party deletes their account | FK `ON DELETE SET NULL` | `invariants.test.ts` |
 | Sealed decision reveal (pending sign-off) | `domain/sealed-decisions.ts` | `domain.test.ts` |
 
+| Meeting codes: one per member, valid only around the date, deleted afterwards; 3 mismatches alert safety | DB | `dates.test.ts`, `api-phase3.test.ts` |
+| Emergency check-in raises an urgent alert; missed "I'm safe" raises an alert | DB | both |
+| Profile reveal only after mutual post-date yes; revoked on end, withdrawal or block | DB + API | both |
+| Feedback free text shown only after moderator approval; concerns routed to safety | DB | both |
+| Scheduler and moderator queues contain no names or account ids | API | `api-phase3.test.ts` |
+| Notifications contain no content | DB + API | both |
+
 ## Planned (not yet built)
 
 - API layer with rate limiting, login lockout and generic auth errors (contracts defined).
 - Writing audit events from the API for every `mustAudit` decision.
 - Protected media storage with short-lived signed URLs; photo moderation workflow.
 - Identity, age and liveness verification provider integration.
-- Love-letter content screening, stage deadlines and expiry jobs, scheduling, date safety protocol.
+- SMS/email/call escalation to trusted contacts and EverVow staff; push delivery.
 - Account deletion job and retention schedule; data protection impact assessment.
 - Lock-screen-safe notifications.

@@ -2,7 +2,7 @@
 
 A guided, intentional relationship platform: one match at a time, three love letters each, a coordinated blind date, and profiles revealed only after mutual consent. No swiping.
 
-**Status:** Phases 0–2 built: foundation, matching engine, love-letter workflow and API. No production services, no real users. See `docs/status-phase-2.md`.
+**Status:** Phases 0–3 built: foundation, matching, love letters, date coordination, safety, feedback and profile reveal, with an API. No production services, no real users. See `docs/status-phase-3.md`.
 
 ## Layout
 
