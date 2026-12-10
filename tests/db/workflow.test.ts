@@ -1,7 +1,7 @@
 // Phase 2 match workflow, exercised through the database functions the API calls.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestDb, member, type TestDb } from './helpers.ts';
+import { createTestDb, member, exchangeLetters, type TestDb } from './helpers.ts';
 
 let db: TestDb;
 before(() => { db = createTestDb(); });
@@ -75,21 +75,21 @@ test('love letters: a fourth question and answering your own question are refuse
   assert.match(db.sqlError(`SELECT answer_question('${m}', '${a}', 'x');`), /no question waiting/);
 });
 
-test('love letters: both may choose to move on early, but not while owing an answer', () => {
+test('love letters: exactly three each — no early exit to the date decision', () => {
   const { a, b, m } = toLetters();
-  ask(m, a);
-  assert.match(db.sqlError(`SELECT mark_ready_to_decide('${m}', '${b}');`), /answer the open question first/);
-  ans(m, b);
-  assert.equal(db.sql(`SELECT mark_ready_to_decide('${m}', '${a}');`), 'love_letters');
-  assert.match(db.sqlError(`SELECT ask_question('${m}', '${a}', 'Another?');`), /already chosen to move/);
-  assert.equal(db.sql(`SELECT mark_ready_to_decide('${m}', '${b}');`), 'first_date_decision');
+  ask(m, a); ans(m, b);
+  assert.match(db.sqlError(`SELECT mark_ready_to_decide('${m}', '${a}');`), /all three questions/);
+  assert.equal(stage(m), 'love_letters');
+  ask(m, b); ans(m, a);
+  ask(m, a); ans(m, b); ask(m, b); ans(m, a);
+  ask(m, a); ans(m, b); ask(m, b);
+  assert.equal(stage(m), 'love_letters', 'five answers is not enough');
+  assert.equal(ans(m, a), 'first_date_decision');
 });
 
 function toFirstDateDecision() {
   const p = toLetters();
-  ask(p.m, p.a); ans(p.m, p.b);
-  db.sql(`SELECT mark_ready_to_decide('${p.m}', '${p.a}');`);
-  db.sql(`SELECT mark_ready_to_decide('${p.m}', '${p.b}');`);
+  exchangeLetters(db, p.m, p.a, p.b);
   return p;
 }
 
@@ -150,4 +150,12 @@ test('audit: workflow actions are recorded', () => {
   decide(m, a, 'yes'); decide(m, b, 'no');
   const actions = db.sql(`SELECT string_agg(action, ',' ORDER BY id) FROM audit_events WHERE subject_id = '${m}';`);
   assert.equal(actions, 'match:created,match:decision_recorded,match:decision_recorded,match:closed');
+});
+
+test('date preferences: activity, accessibility and dietary needs are stored with availability', () => {
+  const p = toFirstDateDecision();
+  decide(p.m, p.a, 'yes'); decide(p.m, p.b, 'yes');
+  db.sql(`SELECT submit_date_preferences('${p.m}', '${p.a}', '[{"start":"2027-01-01T18:00:00Z","end":"2027-01-01T20:00:00Z"}]', 'low', 'Back Bay', 'museum', 'Step-free access please', 'Vegetarian');`);
+  assert.equal(db.sql(`SELECT preferred_activity || '|' || accessibility_needs || '|' || dietary_needs FROM date_availability WHERE match_id = '${p.m}';`),
+    'museum|Step-free access please|Vegetarian');
 });

@@ -109,8 +109,10 @@ async function scheduleArea() {
   return queue.map((m, i) => h('section', { class: 'panel' },
     h('h2', {}, `Date request ${i + 1}`, m.needsNewPlan ? h('span', { class: 'muted' }, ' — a member could not attend the last plan') : null),
     m.availability.length < 2 ? h('p', { class: 'muted' }, `Waiting for ${2 - m.availability.length} member(s) to share availability.`) : null,
-    h('ul', {}, m.availability.map((a, j) => h('li', {}, `Member ${j + 1}: ${a.generalArea}, ${a.budget} budget — `,
-      a.windows.map((w) => `${fmt(w.start)} to ${new Date(w.end).toLocaleTimeString()}`).join('; ')))),
+    h('ul', {}, m.availability.map((a, j) => h('li', {}, `Member ${j + 1}: ${a.generalArea}, ${a.budget} budget, prefers ${a.preferredActivity ?? 'anything'} — `,
+      a.windows.map((w) => `${fmt(w.start)} to ${new Date(w.end).toLocaleTimeString()}`).join('; '),
+      a.accessibilityNeeds ? h('div', { class: 'muted' }, `Accessibility: ${a.accessibilityNeeds}`) : null,
+      a.dietaryNeeds ? h('div', { class: 'muted' }, `Dietary: ${a.dietaryNeeds}`) : null))),
     m.availability.length === 2 ? h('form', { onsubmit: act((ev) => {
       const f = Object.fromEntries(new FormData(ev.target).entries());
       return api('POST', `/v1/staff/matches/${m.matchId}/date-plan`, {
@@ -130,8 +132,17 @@ async function scheduleArea() {
 // ---------- safety ----------
 
 async function safetyArea() {
-  const { alerts } = await api('GET', '/v1/staff/safety/alerts');
-  return [h('p', { class: 'muted' }, 'Urgent alerts first. Call the member, then their trusted contact, then emergency services if you cannot reach them and there is any sign of danger.'),
+  const [{ alerts }, { reviews }] = await Promise.all([api('GET', '/v1/staff/safety/alerts'), api('GET', '/v1/staff/second-chance/reviews')]);
+  const reviewSection = h('section', {}, h('h2', {}, 'Second Chance reviews'),
+    h('p', { class: 'muted' }, 'Connections with a report or safety alert cannot be reopened until you review them. Blocked connections never appear here and can never be reopened.'),
+    table(['Connection', 'Closed', 'Concerns', 'Your review'], reviews.map((r) => h('tr', {},
+      h('td', {}, h('code', {}, r.matchId.slice(0, 8))),
+      h('td', {}, fmt(r.closedAt)),
+      h('td', {}, [...(r.alertKinds ?? []), r.reportCount > 0 ? `${r.reportCount} report(s)` : null].filter(Boolean).join(', ').replace(/_/g, ' ')),
+      h('td', {}, h('form', { onsubmit: act((ev) => api('POST', `/v1/staff/second-chance/${r.matchId}/clear`, { notes: new FormData(ev.target).get('notes') }), 'Cleared for Second Chance.') },
+        h('textarea', { name: 'notes', required: true, minlength: 5, 'aria-label': 'Review notes', placeholder: 'What you reviewed and why it is safe to allow' }),
+        h('button', { type: 'submit', class: 'secondary' }, 'Allow a second chance')))))));
+  return [reviewSection, h('h2', {}, 'Live alerts'),h('p', { class: 'muted' }, 'Urgent alerts first. Call the member, then their trusted contact, then emergency services if you cannot reach them and there is any sign of danger.'),
     table(['Alert', 'Member', 'Trusted contact', 'Date', 'Notes', ''], alerts.map((a) => h('tr', { class: a.priority },
       h('td', {}, h('strong', {}, a.kind.replace(/_/g, ' ')), h('div', { class: 'muted' }, `${a.priority} · ${a.status} · ${fmt(a.createdAt)}`)),
       h('td', {}, a.memberFirstName ?? '—'),

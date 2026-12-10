@@ -1,7 +1,7 @@
 // Phase 4: relationship mode, milestones, consents, EverVow Weddings referrals and Second Chance.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestDb, member, type TestDb } from './helpers.ts';
+import { createTestDb, member, exchangeLetters, type TestDb } from './helpers.ts';
 
 let db: TestDb;
 before(() => { db = createTestDb(); });
@@ -16,7 +16,7 @@ const stageOf = (m: string) => s(`SELECT stage FROM matches WHERE id = '${m}';`)
 function toFirstDateDecision(a: string, b: string) {
   const m = s(`SELECT create_match('${a}', '${b}');`);
   decide(m, a); decide(m, b);
-  s(`SELECT mark_ready_to_decide('${m}', '${a}'); SELECT mark_ready_to_decide('${m}', '${b}');`);
+  exchangeLetters(db, m, a, b);
   return m;
 }
 function toPostDate(a: string, b: string) {
@@ -190,4 +190,16 @@ test('second chance: requests expire after 90 days; a reopened connection cannot
   assert.equal(JSON.parse(s(`SELECT process_second_chance();`)).expired, 1);
   const req = s(`SELECT id FROM retry_requests WHERE match_id = '${m}';`);
   assert.match(db.sqlError(`SELECT respond_second_chance('${req}', '${a}', 'accept');`), /no longer open/);
+});
+
+test('second chance: a reported connection reopens only after the safety team reviews it; a blocked one never', () => {
+  const { a, b, m } = closedBeforeDate();
+  s(`INSERT INTO reports (reporter_id, reported_id, category) VALUES ('${a}', '${b}', 'other');`);
+  assert.match(db.sqlError(`SELECT request_second_chance('${m}', '${b}', NULL);`), /cannot be reopened/);
+  const staff = member(db, 'sc_safety_staff');
+  s(`SELECT clear_for_second_chance('${m}', '${staff}', 'Reviewed: misunderstanding, both parties contacted.');`);
+  assert.equal(s(`SELECT request_second_chance('${m}', '${b}', NULL);`), 'sent');
+  const blocked = closedBeforeDate();
+  s(`INSERT INTO blocks (blocker_id, blocked_id) VALUES ('${blocked.a}', '${blocked.b}');`);
+  assert.match(db.sqlError(`SELECT clear_for_second_chance('${blocked.m}', '${staff}', 'Trying to clear a block.');`), /blocked connections can never/);
 });

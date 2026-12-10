@@ -34,6 +34,18 @@ async function call(method: string, path: string, body?: unknown, token?: string
   return { status: res.status, body: text ? JSON.parse(text) : null, raw: text };
 }
 
+/** Exactly three questions each, one at a time, through the API. */
+async function exchangeLettersApi(x: { token: string }, y: { token: string }) {
+  for (let n = 1; n <= 3; n++) {
+    for (const [asker, answerer] of [[x, y], [y, x]] as const) {
+      const q = await call('POST', '/v1/me/match/questions', { question: `What matters most to you, part ${n}?` }, asker.token);
+      if (q.status !== 201) throw new Error(q.raw);
+      const r = await call('POST', '/v1/me/match/answers', { answer: 'Faith, family and kindness.' }, answerer.token);
+      if (r.status !== 200) throw new Error(r.raw);
+    }
+  }
+}
+
 const QUESTIONS = ['faith', 'family', 'purpose', 'finances', 'aspirations', 'conflict', 'church', 'children']
   .map((k, i) => ({ questionKey: k, dimension: ['core_values', 'future_alignment', 'emotional_communication', 'lifestyle'][i % 4], value: 4, importance: 2 }));
 
@@ -59,7 +71,7 @@ async function unveiledCouple(x: { accountId: string; token: string }, y: { acco
   for (const p of [x, y]) await call('POST', `/v1/staff/accounts/${p.accountId}/verification`, { outcome: 'verified', reason: 'synthetic' }, verifier);
   assert.equal((await call('POST', '/v1/staff/matching/run', { reason: 'batch' }, admin)).body.created, 1);
   for (const p of [x, y]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, p.token);
-  for (const p of [x, y]) await call('POST', '/v1/me/match/ready', {}, p.token);
+  await exchangeLettersApi(x, y);
   for (const p of [x, y]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, p.token);
   const m = db.sql(`SELECT match_id FROM match_participants WHERE account_id = '${x.accountId}' AND is_active;`);
   db.sql(`UPDATE matches SET stage = 'date_scheduled' WHERE id = '${m}'; UPDATE matches SET stage = 'post_date_decision' WHERE id = '${m}';`);

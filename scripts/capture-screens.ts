@@ -164,16 +164,28 @@ try {
   await press(amara, 'button:has-text("Send question")');
   await amara.waitForSelector('#toast:has-text("social media")');
   await shot(amara, 'm10-letter-screened', { viewportOnly: true });
-  for (const p of [amara, daniel]) { await go(p); await press(p, 'button:has-text("I am ready to decide about meeting")'); }
+  // Remaining letters (exactly three each), completed directly.
+  {
+    const lm = db.sql(`SELECT id FROM matches WHERE stage = 'love_letters';`);
+    const [aId, dId] = ['amara@demo.test', 'daniel@demo.test'].map((e) => db.sql(`SELECT id FROM accounts WHERE email = '${e}';`));
+    db.sql(`SELECT ask_question('${lm}', '${dId}', 'What does commitment mean to you?'); SELECT answer_question('${lm}', '${aId}', 'Choosing each other on ordinary days, not just the easy ones.');`);
+    db.sql(`SELECT ask_question('${lm}', '${aId}', 'What makes you feel genuinely loved?'); SELECT answer_question('${lm}', '${dId}', 'Time without distraction, and someone who remembers the small things.');`);
+    db.sql(`SELECT ask_question('${lm}', '${dId}', 'How important is faith in a marriage to you?'); SELECT answer_question('${lm}', '${aId}', 'Very. I hope we would pray together and serve together.');`);
+  }
 
   // ---------------- Deciding to meet and planning ----------------
   await go(amara); await amara.waitForSelector('text=Meet for a first date?');
   await shot(amara, 'm11-decide-to-meet');
-  for (const p of [amara, daniel]) { await go(p); await press(p, 'button:has-text("Yes, I would like to meet")'); }
+  await press(amara, 'button:has-text("Yes, I would like to meet")');
+  await go(daniel); await daniel.waitForSelector('text=Your match would like to meet you');
+  await shot(daniel, 'm11b-your-match-would-like-to-meet');
+  await press(daniel, 'button:has-text("Yes, I would like to meet")');
   const day = new Date(Date.now() + 3 * 86_400_000);
   for (const p of [amara, daniel]) {
     await go(p); await p.waitForSelector('text=When are you free?');
     await p.fill('#s1', local(day, 18)); await p.fill('#e1', local(day, 21)); await p.fill('#ar', 'Back Bay');
+    await p.selectOption('#pa', 'dinner');
+    if (p === amara) { await p.fill('#acc', 'A quieter table, please'); await p.fill('#diet', 'Vegetarian'); }
     if (p === amara) await shot(p, 'm12-share-availability');
     await press(p, 'button:has-text("Share my availability")');
     await p.waitForSelector('text=EverVow is arranging');
@@ -257,7 +269,12 @@ try {
   const leadT = (await api('POST', '/v1/auth/login', undefined, { email: 'lead@demo.evervow.test', password: DEMO_PASSWORD })).token;
   await api('POST', '/v1/staff/matching/run', leadT, { reason: 'screens' });
   for (const t of [caraT, devT]) await api('POST', '/v1/me/match/decision', t, { decision: 'yes' });
-  for (const t of [caraT, devT]) await api('POST', '/v1/me/match/ready', t, {});
+  for (let n = 1; n <= 3; n++) {
+    for (const [asker, answerer] of [[caraT, devT], [devT, caraT]]) {
+      await api('POST', '/v1/me/match/questions', asker, { question: `What matters most to you, part ${n}?` });
+      await api('POST', '/v1/me/match/answers', answerer, { answer: 'Faith, family and kindness.' });
+    }
+  }
   await api('POST', '/v1/me/match/decision', devT, { decision: 'yes' });
   await api('POST', '/v1/me/match/decision', caraT, { decision: 'no' });
 

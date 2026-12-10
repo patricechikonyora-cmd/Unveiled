@@ -1,7 +1,7 @@
 // Phase 3: date coordination, meeting codes, safety, feedback, reveal and ending a connection.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestDb, member, type TestDb } from './helpers.ts';
+import { createTestDb, member, exchangeLetters, type TestDb } from './helpers.ts';
 
 let db: TestDb;
 before(() => { db = createTestDb(); });
@@ -18,7 +18,7 @@ function toScheduling() {
   const staff = member(db, `d${n}_staff`);
   const m = s(`SELECT create_match('${a}', '${b}');`);
   decide(m, a); decide(m, b);
-  s(`SELECT mark_ready_to_decide('${m}', '${a}'); SELECT mark_ready_to_decide('${m}', '${b}');`);
+  exchangeLetters(db, m, a, b);
   decide(m, a); decide(m, b);
   return { a, b, m, staff };
 }

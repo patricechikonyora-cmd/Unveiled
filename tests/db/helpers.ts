@@ -64,3 +64,10 @@ export function member(db: TestDb, label: string, status = 'active'): string {
 export function newMatch(db: TestDb, stage = 'offered'): string {
   return db.sql(`INSERT INTO matches (stage) VALUES ('${stage}') RETURNING id;`);
 }
+
+/** Exactly three questions each, asked and answered one at a time (master instructions §8). */
+export function exchangeLetters(db: TestDb, m: string, a: string, b: string): void {
+  const q = (who: string, n: number) => `SELECT ask_question('${m}', '${who}', 'Question ${n}?');`;
+  const r = (who: string) => `SELECT answer_question('${m}', '${who}', 'A thoughtful answer.');`;
+  for (let n = 1; n <= 3; n++) db.sql(q(a, n) + r(b) + q(b, n) + r(a));
+}

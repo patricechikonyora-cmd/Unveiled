@@ -119,10 +119,11 @@ test('two members and staff: from introduction to unveiling, through the real sc
   await amara.page.reload();
   await amara.page.waitForSelector('text=Church in the morning');
   await snap(amara.page, '05-love-letters');
-  for (const p of [amara.page, daniel.page]) {
-    await p.reload();
-    await p.click('button:has-text("I am ready to decide about meeting")');
-  }
+  // Finish the remaining letters (exactly three each) directly, so the test stays focused on the screens.
+  const lm = db.sql(`SELECT id FROM matches WHERE stage = 'love_letters';`);
+  const [aId, dId] = ['amara@demo.test', 'daniel@demo.test'].map((e) => db.sql(`SELECT id FROM accounts WHERE email = '${e}';`));
+  db.sql(`SELECT ask_question('${lm}', '${dId}', 'Q?'); SELECT answer_question('${lm}', '${aId}', 'A.');`);
+  for (let i = 0; i < 2; i++) db.sql(`SELECT ask_question('${lm}', '${aId}', 'Q?'); SELECT answer_question('${lm}', '${dId}', 'A.'); SELECT ask_question('${lm}', '${dId}', 'Q?'); SELECT answer_question('${lm}', '${aId}', 'A.');`);
 
   // Decide to meet.
   for (const p of [amara.page, daniel.page]) {
@@ -130,7 +131,11 @@ test('two members and staff: from introduction to unveiling, through the real sc
     await p.waitForSelector('text=Meet for a first date?');
   }
   await snap(amara.page, '06-decide-to-meet');
-  for (const p of [amara.page, daniel.page]) await p.click('button:has-text("Yes, I would like to meet")');
+  await amara.page.click('button:has-text("Yes, I would like to meet")');
+  await amara.page.waitForSelector('text=Your match can see');
+  await daniel.page.reload();
+  await daniel.page.waitForSelector('text=Your match would like to meet you');
+  await daniel.page.click('button:has-text("Yes, I would like to meet")');
 
   // Availability.
   const day = new Date(Date.now() + 3 * 86_400_000);

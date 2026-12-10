@@ -79,8 +79,16 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
       const budget = ctx.body['budget'];
       if (!['low', 'medium', 'high'].includes(budget as string)) throw new HttpError(422, 'validation_failed', 'Budget must be low, medium or high.');
       const area = str(ctx.body, 'generalArea', 2, 80);
-      await q(`SELECT submit_availability($1, $2, $3::jsonb, $4, $5)`,
-        [match.match_id, actor.accountId, JSON.stringify(clean), budget as string, area]);
+      const activity = (ctx.body['preferredActivity'] ?? 'open') as string;
+      if (!['coffee', 'lunch', 'dinner', 'picnic', 'museum', 'open'].includes(activity)) throw new HttpError(422, 'validation_failed', 'Choose a preferred activity.');
+      const optional = (k: string) => {
+        const v = ctx.body[k];
+        if (v === undefined || v === null || v === '') return null;
+        if (typeof v !== 'string' || v.length > 300) throw new HttpError(422, 'validation_failed', `${k} must be under 300 characters.`);
+        return v;
+      };
+      await q(`SELECT submit_date_preferences($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
+        [match.match_id, actor.accountId, JSON.stringify(clean), budget as string, area, activity, optional('accessibilityNeeds'), optional('dietaryNeeds')]);
       send(ctx.res, 200, { saved: true });
     },
 
@@ -231,7 +239,8 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
       await requireStaff(ctx, 'date:schedule', { type: 'scheduling_queue' });
       const rows = await q<{ match_id: string; availability: unknown; plan_status: string | null; cannot_attend: boolean }>(
         `SELECT m.id AS match_id,
-                (SELECT coalesce(json_agg(json_build_object('windows', a.windows, 'budget', a.budget, 'generalArea', a.general_area)), '[]')
+                (SELECT coalesce(json_agg(json_build_object('windows', a.windows, 'budget', a.budget, 'generalArea', a.general_area,
+                        'preferredActivity', a.preferred_activity, 'accessibilityNeeds', a.accessibility_needs, 'dietaryNeeds', a.dietary_needs)), '[]')
                    FROM date_availability a WHERE a.match_id = m.id) AS availability,
                 (SELECT status FROM date_plans WHERE match_id = m.id) AS plan_status,
                 EXISTS (SELECT 1 FROM date_responses r WHERE r.match_id = m.id AND r.response = 'cannot_attend') AS cannot_attend
@@ -280,6 +289,36 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
                             WHERE id = $1 RETURNING id`, [id, status, notes, staff.accountId]);
       if (!rows.length) throw new HttpError(404, 'not_found', 'Not found.');
       send(ctx.res, 200, { status });
+    },
+
+    // ---- Staff: safety review before a reported connection may be offered a second chance (master §13) ----
+
+    'GET /v1/staff/second-chance/reviews': async (ctx) => {
+      await requireStaff(ctx, 'safety:read_reports', { type: 'second_chance_reviews' });
+      const rows = await q(
+        `SELECT m.id AS "matchId", m.closed_at AS "closedAt", m.close_reason AS "closeReason",
+                (SELECT json_agg(DISTINCT s.kind) FROM safety_alerts s WHERE s.match_id = m.id) AS "alertKinds",
+                (SELECT count(*) FROM reports r JOIN match_participants x ON x.account_id = r.reporter_id AND x.match_id = m.id
+                   JOIN match_participants y ON y.account_id = r.reported_id AND y.match_id = m.id) AS "reportCount"
+           FROM matches m
+          WHERE m.stage = 'closed'
+            AND NOT EXISTS (SELECT 1 FROM second_chance_clearances c WHERE c.match_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM matches r WHERE r.reopened_from = m.id)
+            AND _reconnect_restricted(m.id, (SELECT min(account_id::text)::uuid FROM match_participants WHERE match_id = m.id),
+                                             (SELECT max(account_id::text)::uuid FROM match_participants WHERE match_id = m.id))
+            AND NOT EXISTS (SELECT 1 FROM blocks b JOIN match_participants x ON x.account_id = b.blocker_id AND x.match_id = m.id
+                              JOIN match_participants y ON y.account_id = b.blocked_id AND y.match_id = m.id)
+          ORDER BY m.closed_at DESC LIMIT 200`);
+      send(ctx.res, 200, { reviews: rows });
+    },
+
+    'POST /v1/staff/second-chance/:id/clear': async (ctx) => {
+      const id = ctx.params['id']!;
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'not_found', 'Not found.');
+      const staff = await requireStaff(ctx, 'safety:restrict_account', { type: 'match', id });
+      const notes = str(ctx.body, 'notes', 5, 2000);
+      await q(`SELECT clear_for_second_chance($1, $2, $3)`, [id, staff.accountId, notes]);
+      send(ctx.res, 200, { cleared: true });
     },
 
     // ---- Staff: feedback moderation (text and category only — no names or match details) ----

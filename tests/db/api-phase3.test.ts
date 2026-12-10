@@ -34,6 +34,18 @@ async function call(method: string, path: string, body?: unknown, token?: string
   return { status: res.status, body: text ? JSON.parse(text) : null, raw: text };
 }
 
+/** Exactly three questions each, one at a time, through the API. */
+async function exchangeLettersApi(x: { token: string }, y: { token: string }) {
+  for (let n = 1; n <= 3; n++) {
+    for (const [asker, answerer] of [[x, y], [y, x]] as const) {
+      const q = await call('POST', '/v1/me/match/questions', { question: `What matters most to you, part ${n}?` }, asker.token);
+      if (q.status !== 201) throw new Error(q.raw);
+      const r = await call('POST', '/v1/me/match/answers', { answer: 'Faith, family and kindness.' }, answerer.token);
+      if (r.status !== 200) throw new Error(r.raw);
+    }
+  }
+}
+
 const QUESTIONS = ['faith', 'family', 'purpose', 'finances', 'aspirations', 'conflict', 'church', 'children']
   .map((k, i) => ({ questionKey: k, dimension: ['core_values', 'future_alignment', 'emotional_communication', 'lifestyle'][i % 4], value: 4, importance: 2 }));
 
@@ -72,8 +84,11 @@ test('the full date journey, with privacy and least-privilege checks at each ste
 
   // Offer → letters → first-date decision → scheduling.
   for (const x of [ana, ben]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, x.token);
-  for (const x of [ana, ben]) await call('POST', '/v1/me/match/ready', {}, x.token);
-  for (const x of [ana, ben]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, x.token);
+  await exchangeLettersApi(ana, ben);
+  await call('POST', '/v1/me/match/decision', { decision: 'yes' }, ana.token);
+  // Master §9: Ben can see that Ana would like to meet — with no pressure to reciprocate.
+  assert.equal((await call('GET', '/v1/me/match', undefined, ben.token)).body.match.decision.otherInterested, true);
+  await call('POST', '/v1/me/match/decision', { decision: 'yes' }, ben.token);
   assert.equal((await call('GET', '/v1/me/match', undefined, ana.token)).body.match.stage, 'date_scheduling');
 
   // Profile is NOT available before the date.
@@ -84,7 +99,7 @@ test('the full date journey, with privacy and least-privilege checks at each ste
   // Availability and trusted contact.
   await call('PUT', '/v1/me/trusted-contact', { name: 'Mum', phone: '+1 617 555 0100' }, ana.token);
   for (const x of [ana, ben]) {
-    const r = await call('POST', '/v1/me/match/availability', { windows: [{ start: future(48), end: future(52) }], budget: 'medium', generalArea: 'Back Bay' }, x.token);
+    const r = await call('POST', '/v1/me/match/availability', { windows: [{ start: future(48), end: future(52) }], budget: 'medium', generalArea: 'Back Bay', preferredActivity: 'dinner', dietaryNeeds: 'No shellfish' }, x.token);
     assert.equal(r.status, 200, r.raw);
   }
 
@@ -166,7 +181,7 @@ test('declining after a date: feedback, moderation and reports', async () => {
   for (const x of [cara, dev]) await call('POST', `/v1/staff/accounts/${x.accountId}/verification`, { outcome: 'verified', reason: 'synthetic' }, verifier.token);
   await call('POST', '/v1/staff/matching/run', { reason: 'batch' }, admin.token);
   for (const x of [cara, dev]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, x.token);
-  for (const x of [cara, dev]) await call('POST', '/v1/me/match/ready', {}, x.token);
+  await exchangeLettersApi(cara, dev);
   await call('POST', '/v1/me/match/decision', { decision: 'yes' }, dev.token);
   await call('POST', '/v1/me/match/decision', { decision: 'no' }, cara.token);
 

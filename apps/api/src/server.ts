@@ -357,7 +357,8 @@ export function createApi(config: ApiConfig): Server {
           })),
           decision: decisionStage
             ? viewDecisions(actor.accountId, m.other_id,
-              decisions.map((d) => ({ accountId: d.account_id, decision: d.decision })), false)
+              decisions.map((d) => ({ accountId: d.account_id, decision: d.decision })), false,
+              { showOtherYes: m.stage === 'first_date_decision' })
             : null,
           date: await dateViewFor(helpers, m.match_id, actor.accountId, m.other_id, m.stage),
         },

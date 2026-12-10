@@ -88,3 +88,10 @@ test('enums: TypeScript vocabularies match the SQL migrations', () => {
   assert.deepEqual(enumValues('staff_role'), [...ROLES]);
   assert.deepEqual(enumValues('match_stage'), [...MATCH_STAGES]);
 });
+
+test('decisions: at the first-date decision a "yes" is visible early, a "no" never is (master §9)', () => {
+  assert.deepEqual(viewDecisions('a', 'b', [{ accountId: 'b', decision: 'yes' }], false, { showOtherYes: true }),
+    { status: 'waiting', own: null, otherInterested: true });
+  assert.deepEqual(viewDecisions('a', 'b', [{ accountId: 'b', decision: 'no' }], false, { showOtherYes: true }),
+    { status: 'waiting', own: null });
+});
