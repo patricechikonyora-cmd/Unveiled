@@ -1,0 +1,345 @@
+// Unveiled — live preview.
+// Runs the real member app (app.js, styles.css) against a simulated back end in this browser tab.
+// "Daniel" is a simulated match who replies after short pauses. Nothing is saved or sent anywhere.
+
+const DAY = 86_400_000;
+const later = (ms) => new Date(Date.now() + ms).toISOString();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rerender = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+const THEMES = ['You share similar core values', 'You picture similar futures', 'You communicate in compatible ways', 'Your day-to-day lifestyles fit well'];
+const TOPICS = ['faith and what guides your choices', 'family, purpose and where you hope to be in five years', 'how you handle disagreement and show care', 'how you like to spend your time and money'];
+const DANIEL_QUESTIONS = [
+  'What is something you are proud of that most people do not know?',
+  'What does commitment mean to you?',
+  'How important is faith in a marriage to you?',
+];
+const DANIEL_ANSWERS = [
+  'Church in the morning, then a long lunch with family and a walk by the river.',
+  'Time without distraction, and someone who remembers the small things.',
+  'Busy, loud at dinner, and anchored by faith. A home people want to visit.',
+];
+const PARTNER = { firstName: 'Daniel', age: 36, gender: 'man', intent: 'marriage', city: 'Boston',
+  about: 'Teacher, choir tenor and terrible cook who is getting better. Happiest by the water.',
+  attributes: { faith: 'christian', wants_children: 'yes' } };
+const MY_WORDS = 'moonlit promise';
+const THEIR_WORDS = 'golden lantern';
+
+function fresh() {
+  return {
+    signedIn: false,
+    profile: { firstName: 'Amara', dateOfBirth: '1993-05-21', gender: 'woman', seekingGenders: ['man'], city: 'Boston', countryCode: 'US', intent: 'marriage', about: 'Sailor in training.' },
+    match: null,          // { stage, letters, own, partner, date }
+    past: [],
+    notifications: [],
+    milestones: [],
+    matchTimer: null,
+  };
+}
+let S = fresh();
+
+function notify(kind) {
+  S.notifications.unshift({ id: S.notifications.length + 1, kind, text: 'You have an update on Unveiled.', createdAt: new Date().toISOString(), read: false });
+}
+
+function newMatch(stage = 'offered') {
+  S.match = { stage, letters: [], own: null, partner: null, partnerAsked: 0,
+    date: { availabilityShared: false, plan: null, yourResponse: null, youConfirmedTheirs: false, theyConfirmedYours: false },
+    weddings: false, story: false };
+  notify('match_offered');
+}
+
+function enterStage(stage) {
+  const m = S.match;
+  m.stage = stage; m.own = null; m.partner = null;
+  if (stage === 'first_date_decision') m.partner = 'yes'; // Daniel is interested — shown with no pressure
+  notify('match_update');
+}
+
+function closeMatch(reason) {
+  if (!S.match) return;
+  S.past.unshift({ id: `past-${S.past.length + 1}`, closedAt: new Date().toISOString(), reason,
+    reached: ['unveiled', 'relationship'].includes(S.match.stage) ? 'unveiled' : S.match.letters.length ? 'love_letters' : 'introduced',
+    firstName: ['unveiled', 'relationship'].includes(S.match.stage) ? PARTNER.firstName : null, asked: false });
+  S.match = null;
+  notify('match_closed');
+}
+
+/** After a pause, the simulated partner acts and the screen refreshes. */
+async function partner(ms, fn) {
+  await wait(ms);
+  if (!S.match) return;
+  fn();
+  rerender();
+}
+
+function scheduleIntroduction() {
+  if (S.matchTimer || S.match) return;
+  S.matchTimer = setTimeout(() => { S.matchTimer = null; if (!S.match && S.signedIn) { newMatch(); rerender(); } }, 4500);
+}
+
+function matchView() {
+  const m = S.match;
+  const view = {
+    stage: m.stage,
+    respondBy: ['offered', 'love_letters', 'first_date_decision', 'date_scheduling', 'post_date_decision'].includes(m.stage) ? later(3 * DAY) : null,
+    introduction: { themes: THEMES, suggestedTopics: TOPICS },
+    letters: m.letters,
+    decision: null,
+    date: null,
+  };
+  if (['offered', 'first_date_decision', 'post_date_decision'].includes(m.stage)) {
+    view.decision = { status: 'waiting', own: m.own };
+    if (m.stage === 'first_date_decision' && m.partner === 'yes') view.decision.otherInterested = true;
+  }
+  if (['date_scheduling', 'date_scheduled', 'post_date_decision'].includes(m.stage)) {
+    const d = m.date;
+    view.date = {
+      availabilityShared: d.availabilityShared, plan: d.plan, yourResponse: d.yourResponse,
+      yourMeetingCode: m.stage === 'date_scheduled' ? MY_WORDS : null,
+      meetingCodes: m.stage === 'date_scheduled' ? { youConfirmedTheirs: d.youConfirmedTheirs, theyConfirmedYours: d.theyConfirmedYours } : null,
+    };
+  }
+  return view;
+}
+
+function screenLetter(text) {
+  if (/[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(text)) return 'Please do not share email addresses in love letters.';
+  if (/(?:\+?\d[\s().-]*){7,}/.test(text)) return 'Please do not share phone numbers in love letters.';
+  if (/\bhttps?:\/\/|www\./i.test(text)) return 'Links are not allowed in love letters.';
+  if (/(?:^|\s)@[a-z0-9_.]{2,}|\b(instagram|snapchat|whatsapp|telegram|facebook|tiktok)\b/i.test(text)) return 'Please keep the conversation on Unveiled until you are unveiled.';
+  if (/\b(cash ?app|venmo|zelle|paypal|bitcoin|crypto|send money|wire money)\b/i.test(text)) return 'Requests involving money are not allowed.';
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Simulated API
+// ---------------------------------------------------------------------------------------------------------
+
+const ok = (body, status = 200) => ({ status, body });
+const fail = (status, message) => ({ status, body: { error: 'preview', message } });
+
+async function handle(method, path, body) {
+  const key = `${method} ${path}`;
+  if (key === 'POST /v1/auth/login' || key === 'POST /v1/auth/register') {
+    S.signedIn = true;
+    if (key === 'POST /v1/auth/register') S.profile = null;
+    return ok({ accountId: 'preview', status: 'active', roles: ['member'] }, key.endsWith('register') ? 201 : 200);
+  }
+  if (!S.signedIn) return fail(401, 'Please sign in.');
+  const m = S.match;
+
+  switch (key) {
+    case 'POST /v1/auth/logout': S.signedIn = false; return ok(null, 204);
+    case 'GET /v1/me': return ok({ accountId: 'preview', status: 'active', roles: ['member'] });
+    case 'GET /v1/me/notifications': return ok({ notifications: S.notifications.slice(0, 30) });
+    case 'POST /v1/me/notifications/read': S.notifications.forEach((n) => { n.read = true; }); return ok({ ok: true });
+    case 'GET /v1/me/profile': return S.profile ? ok(S.profile) : fail(404, 'No profile yet.');
+    case 'PUT /v1/me/profile': S.profile = { ...body }; return ok({ saved: true });
+    case 'PUT /v1/me/matching': return ok({ saved: true });
+    case 'GET /v1/me/feedback': return ok({ feedback: [] });
+    case 'POST /v1/me/matching/resume': return ok({ resumed: true });
+    case 'PUT /v1/me/trusted-contact': return ok({ saved: true });
+    case 'POST /v1/me/report': return ok({ received: true }, 201);
+    case 'POST /v1/me/feedback': return ok({ status: 'delivered' }, 201);
+
+    case 'GET /v1/me/match':
+      if (!m) { scheduleIntroduction(); return ok({ match: null }); }
+      return ok({ match: matchView() });
+
+    case 'POST /v1/me/match/decision': {
+      if (!m) return fail(404, 'You do not have an active match.');
+      m.own = body.decision;
+      if (body.decision === 'no') { setTimeout(() => { closeMatch('declined'); rerender(); }, 1600); return ok({ recorded: true, stage: m.stage }); }
+      const next = { offered: 'love_letters', first_date_decision: 'date_scheduling', post_date_decision: 'unveiled' }[m.stage];
+      if (m.stage === 'first_date_decision') { enterStage(next); return ok({ recorded: true, stage: next }); }
+      partner(1800, () => enterStage(next));
+      return ok({ recorded: true, stage: m.stage });
+    }
+
+    case 'POST /v1/me/match/questions': {
+      const mine = m.letters.filter((l) => l.from === 'you');
+      if (mine.length >= 3) return fail(409, 'You have asked all three questions.');
+      if (mine.some((l) => !l.answer)) return fail(409, 'Please wait for their answer first.');
+      const reason = screenLetter(body.question ?? '');
+      if (reason) return fail(422, reason);
+      m.letters.push({ from: 'you', number: mine.length + 1, question: body.question.trim(), answer: null });
+      partner(2200, () => {
+        const q = m.letters.find((l) => l.from === 'you' && !l.answer);
+        if (q) q.answer = DANIEL_ANSWERS[q.number - 1];
+        if (m.partnerAsked < 3) {
+          m.letters.push({ from: 'them', number: m.partnerAsked + 1, question: DANIEL_QUESTIONS[m.partnerAsked], answer: null });
+          m.partnerAsked += 1;
+        }
+        notify('match_update');
+      });
+      return ok({ questionNumber: mine.length + 1 }, 201);
+    }
+
+    case 'POST /v1/me/match/answers': {
+      const owed = m.letters.find((l) => l.from === 'them' && !l.answer);
+      if (!owed) return fail(409, 'There is no question waiting for your answer.');
+      const reason = screenLetter(body.answer ?? '');
+      if (reason) return fail(422, reason);
+      owed.answer = body.answer.trim();
+      if (m.letters.length === 6 && m.letters.every((l) => l.answer)) partner(1500, () => enterStage('first_date_decision'));
+      return ok({ stage: m.stage });
+    }
+
+    case 'POST /v1/me/match/availability':
+      m.date.availabilityShared = true;
+      partner(2400, () => {
+        const start = new Date(Date.now() + 3 * DAY); start.setHours(19, 0, 0, 0);
+        m.date.plan = { venue: 'Harbor Café', address: '1 Example Wharf, Boston', activity: body.preferredActivity && body.preferredActivity !== 'open' ? body.preferredActivity : 'dinner',
+          bookingName: 'EverVow, table 12', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 2 * 3600_000).toISOString(), status: 'proposed' };
+        notify('date_proposed');
+      });
+      return ok({ saved: true });
+
+    case 'POST /v1/me/match/date-response':
+      if (body.response === 'cannot_attend') { m.date.plan = null; partner(2400, () => { m.date.plan = { ...(m.date.plan ?? {}), venue: 'Lantern Garden', address: '22 Example Street, Boston', activity: 'lunch', bookingName: 'EverVow', startsAt: later(4 * DAY), endsAt: later(4 * DAY + 7200_000), status: 'proposed' }; }); return ok({ stage: m.stage }); }
+      m.date.yourResponse = 'confirm';
+      partner(1800, () => { m.date.plan.status = 'confirmed'; m.stage = 'date_scheduled'; notify('date_confirmed'); });
+      return ok({ stage: m.stage });
+
+    case 'POST /v1/me/match/date-cancel':
+      m.stage = 'date_scheduling'; m.date.plan = null; m.date.yourResponse = null; m.date.availabilityShared = true;
+      partner(2400, () => { m.date.plan = { venue: 'Lantern Garden', address: '22 Example Street, Boston', activity: 'lunch', bookingName: 'EverVow', startsAt: later(5 * DAY), endsAt: later(5 * DAY + 7200_000), status: 'proposed' }; });
+      return ok({ cancelled: true });
+
+    case 'POST /v1/me/match/meeting-code': {
+      const said = String(body.code ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (said !== THEIR_WORDS) return ok({ confirmed: false, message: 'Those words do not match. If you are unsure who you are meeting, do not continue the date; you can contact EverVow from the app.' });
+      m.date.youConfirmedTheirs = true;
+      partner(1400, () => { m.date.theyConfirmedYours = true; });
+      return ok({ confirmed: true });
+    }
+
+    case 'POST /v1/me/match/check-in':
+      if (body.kind === 'emergency') return ok({ recorded: true, guidance: 'If you are in immediate danger, call 911 now. (Preview: no alert was actually sent.)', evervowNotified: true });
+      return ok({ recorded: true });
+
+    case 'GET /v1/me/match/profile':
+      if (!m || !['unveiled', 'relationship'].includes(m.stage)) return fail(403, 'Profiles are revealed only after your date, when you both say yes.');
+      return ok({ ...PARTNER, photos: [], note: 'Please do not screenshot or share profiles.' });
+
+    case 'POST /v1/me/match/relationship-mode':
+      partner(1500, () => { m.stage = 'relationship'; notify('match_update'); });
+      return ok({ stage: m.stage });
+
+    case 'GET /v1/me/match/prompts':
+      return ok({ prompts: ['What is one thing from this week you are grateful for in each other?', 'How do you each like to be supported when you are stressed?', 'What is a dream for the next five years you have not said out loud yet?'] });
+
+    case 'GET /v1/me/milestones': return ok({ milestones: S.milestones });
+    case 'POST /v1/me/milestones': {
+      const ms = { id: `ms-${S.milestones.length + 1}`, kind: body.kind, occurredOn: body.occurredOn, note: body.note ?? null, confirmed: false, proposedByYou: true };
+      S.milestones.push(ms);
+      partner(1800, () => { ms.confirmed = true; });
+      return ok({ id: ms.id, confirmed: false }, 201);
+    }
+    case 'PUT /v1/me/match/weddings':
+      if (!body.consent) { m && (m.weddings = false); return ok({ status: 'withdrawn' }); }
+      if (m) m.weddings = true;
+      return ok({ status: 'referred' });
+    case 'PUT /v1/me/match/story-consent':
+      return ok({ yourConsent: body.consent, bothConsented: Boolean(body.consent) });
+
+    case 'POST /v1/me/match/withdraw': case 'POST /v1/me/block': case 'POST /v1/me/match/end':
+      closeMatch(key.endsWith('block') ? 'blocked' : 'withdrawn');
+      return ok({ done: true });
+
+    case 'GET /v1/me/past-connections':
+      return ok({ pastConnections: S.past.map((p) => ({ id: p.id, closedAt: p.closedAt, reached: p.reached, themes: THEMES.slice(0, 2), firstName: p.firstName,
+        canAskForSecondChance: p.reason !== 'blocked' && !p.asked, yourRequest: p.asked ? 'pending' : null, canLeaveFeedback: false })) });
+    case 'GET /v1/me/second-chance':
+      return ok({ incoming: [], outgoing: S.past.filter((p) => p.asked).map((p) => ({ id: `req-${p.id}`, pastConnectionId: p.id, status: 'waiting', expiresAt: later(90 * DAY) })) });
+  }
+
+  let r;
+  if (method === 'POST' && (r = path.match(/^\/v1\/me\/milestones\/([^/]+)\/confirm$/))) {
+    const ms = S.milestones.find((x) => x.id === r[1]); if (ms) ms.confirmed = true; return ok({ confirmed: true });
+  }
+  if (method === 'POST' && (r = path.match(/^\/v1\/me\/past-connections\/([^/]+)\/second-chance$/))) {
+    const p = S.past.find((x) => x.id === r[1]);
+    if (!p || p.asked) return fail(409, 'You have already asked once.');
+    if (S.match) return fail(409, 'You can ask for a second chance when you are not in a match.');
+    p.asked = true;
+    setTimeout(() => { if (!S.match) { newMatch('love_letters'); rerender(); } }, 3500);
+    return ok({ outcome: 'sent', message: 'Your request has been sent. (Preview: Daniel will say yes in a moment.)' }, 201);
+  }
+  return fail(404, 'Not available in the preview.');
+}
+
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init = {}) => {
+  const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+  if (!url.pathname.startsWith('/v1/')) return realFetch(input, init);
+  const method = (init.method ?? 'GET').toUpperCase();
+  const body = init.body ? JSON.parse(init.body) : {};
+  await wait(120); // a little realism
+  const { status, body: out } = await handle(method, url.pathname, body);
+  return new Response(status === 204 || out === null ? null : JSON.stringify(out), { status, headers: { 'content-type': 'application/json' } });
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Preview controls: restart and jump to any stage
+// ---------------------------------------------------------------------------------------------------------
+
+const JUMPS = [
+  ['waiting', 'Waiting (empty heart)'], ['offered', 'The introduction'], ['love_letters', 'Love letters'],
+  ['first_date_decision', 'Deciding to meet'], ['date_scheduling', 'Planning the date'], ['date_scheduled', 'The date'],
+  ['post_date_decision', 'After the date'], ['unveiled', 'The unveiling'], ['relationship', 'Together'],
+];
+
+function jump(to) {
+  clearTimeout(S.matchTimer); S.matchTimer = null;
+  S.signedIn = true;
+  if (!S.profile) S.profile = fresh().profile;
+  if (to === 'waiting') { S.match = null; S.matchTimer = setTimeout(() => {}, 1e9); location.hash = '#/'; rerender(); return; }
+  newMatch('offered');
+  const m = S.match;
+  const order = ['offered', 'love_letters', 'first_date_decision', 'date_scheduling', 'date_scheduled', 'post_date_decision', 'unveiled', 'relationship'];
+  const at = order.indexOf(to);
+  if (at >= 2) {
+    for (let i = 0; i < 3; i++) {
+      m.letters.push({ from: 'you', number: i + 1, question: ['What does a good Sunday look like to you?', 'How do you hope your family life will feel in ten years?', 'What makes you feel genuinely loved?'][i], answer: DANIEL_ANSWERS[i] });
+      m.letters.push({ from: 'them', number: i + 1, question: DANIEL_QUESTIONS[i], answer: ['I taught myself to sail at thirty.', 'Choosing each other on ordinary days.', 'Very. I hope we would pray and serve together.'][i] });
+    }
+    m.partnerAsked = 3;
+  }
+  if (at >= 3) m.date.availabilityShared = true;
+  if (at >= 4) {
+    const start = new Date(Date.now() + 2 * 3600_000);
+    m.date.plan = { venue: 'Harbor Café', address: '1 Example Wharf, Boston', activity: 'dinner', bookingName: 'EverVow, table 12', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 7200_000).toISOString(), status: 'confirmed' };
+    m.date.yourResponse = 'confirm';
+  }
+  enterStage(to);
+  location.hash = '#/';
+  rerender();
+}
+
+function controls() {
+  const box = document.createElement('div');
+  box.className = 'preview-box';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'preview-toggle'; btn.textContent = 'Preview';
+  btn.setAttribute('aria-expanded', 'false');
+  const panel = document.createElement('div');
+  panel.className = 'preview-panel'; panel.hidden = true;
+  const title = document.createElement('p'); title.className = 'preview-title'; title.textContent = 'Live preview — simulated match, demo data only';
+  const hint = document.createElement('p'); hint.className = 'preview-hint';
+  hint.textContent = `At the date, Daniel's meeting words are “Golden Lantern”.`;
+  const list = document.createElement('div'); list.className = 'preview-jumps';
+  for (const [to, label] of JUMPS) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.addEventListener('click', () => { jump(to); panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); });
+    list.append(b);
+  }
+  const restart = document.createElement('button'); restart.type = 'button'; restart.className = 'preview-restart'; restart.textContent = 'Restart from sign in';
+  restart.addEventListener('click', () => { clearTimeout(S.matchTimer); S = fresh(); location.hash = '#/'; rerender(); panel.hidden = true; });
+  panel.append(title, list, hint, restart);
+  btn.addEventListener('click', () => { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); });
+  box.append(panel, btn);
+  document.body.append(box);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', controls); else controls();

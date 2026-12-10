@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Unveiled — live preview</title>
+  <meta name="claude:search" content="A live, clickable preview of the Unveiled member app with a simulated match. Sign in, receive an introduction, exchange love letters, plan a date and reach the unveiling, with a glowing purple heart that fills along the way. It looks like a romantic purple phone app with a night-sky theme; also called a dating app prototype.">
+  <meta name="description" content="Intentional introductions, one at a time.">
+  <meta name="theme-color" content="#f3ecfd">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Unveiled">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="preview.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="appbar">
+    <a class="brand" href="#/" aria-label="Unveiled, your journey">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z"/></svg>
+      <span>Unveiled</span>
+    </a>
+    <div id="top-actions"></div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <nav id="nav" class="tabs" aria-label="Main"></nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
