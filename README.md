@@ -2,14 +2,24 @@
 
 A guided, intentional relationship platform: one match at a time, three love letters each, a coordinated blind date, and profiles revealed only after mutual consent. No swiping.
 
-**Status:** Phases 0–4 built: foundation, matching, love letters, date coordination, safety, feedback, profile reveal, relationship mode, milestones, EverVow Weddings referrals and Second Chance, with an API. No production services, no real users. See `docs/status-phase-4.md`.
+**Status:** Phases 0–4 built (foundation, matching, love letters, date coordination, safety, feedback, profile reveal, relationship mode, milestones, EverVow Weddings referrals, Second Chance, API), plus a clickable web prototype of the member app and staff portal. No production services, no real users. See `docs/status-phase-5-prototype.md`.
+
+## Try it
+
+```bash
+npm run demo   # member app at http://localhost:8080/app/, staff portal at /staff/
+```
+
+Demo accounts and password are printed on start. All demo data is synthetic.
 
 ## Layout
 
 ```text
 apps/
   api/           HTTP API (node:http)
-  web, mobile, admin  planned — see each README
+  web/public     member app prototype (no dependencies)
+  admin/public   staff portal prototype (no dependencies)
+  mobile         planned (Expo)
 packages/
   domain/        types, eligibility, match stage state machine, visibility, sealed decisions
   validation/    shared input validation

@@ -12,3 +12,4 @@ coverage/
 # Never commit real member data, photos or identity documents
 private-data/
 uploads/
+tests/ui/screenshots/

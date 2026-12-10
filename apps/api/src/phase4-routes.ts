@@ -41,7 +41,7 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
     'GET /v1/me/past-connections': async (ctx) => {
       const actor = await requireActor(ctx);
       const rows = await q<{ id: string; closed_at: string; introduction: { themes?: string[] }; reached: string;
-        first_name: string | null; my_request: string | null; can_ask: boolean }>(
+        first_name: string | null; my_request: string | null; can_ask: boolean; you_declined_date: boolean; feedback_given: boolean }>(
         `SELECT m.id, m.closed_at, m.introduction,
                 CASE WHEN EXISTS (SELECT 1 FROM profile_access_grants g WHERE g.match_id = m.id) THEN 'unveiled'
                      WHEN EXISTS (SELECT 1 FROM stage_decisions d WHERE d.match_id = m.id AND d.stage = 'post_date_decision') THEN 'met_in_person'
@@ -51,6 +51,9 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
                 CASE WHEN EXISTS (SELECT 1 FROM profile_access_grants g WHERE g.match_id = m.id AND g.viewer_id = $1)
                      THEN (SELECT first_name FROM profiles WHERE account_id = o.account_id) END AS first_name,
                 (SELECT status FROM retry_requests r WHERE r.match_id = m.id AND r.requester_id = $1) AS my_request,
+                EXISTS (SELECT 1 FROM stage_decisions d WHERE d.match_id = m.id AND d.account_id = $1 AND d.decision = 'no'
+                         AND d.stage IN ('first_date_decision', 'post_date_decision')) AS you_declined_date,
+                EXISTS (SELECT 1 FROM feedback f WHERE f.match_id = m.id AND f.author_id = $1) AS feedback_given,
                 NOT _reconnect_restricted(m.id, $1, o.account_id)
                   AND NOT EXISTS (SELECT 1 FROM retry_requests r WHERE r.match_id = m.id AND (r.requester_id = $1 OR r.status = 'declined'))
                   AND NOT EXISTS (SELECT 1 FROM matches x WHERE x.reopened_from = m.id) AS can_ask
@@ -64,6 +67,7 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
         pastConnections: rows.map((r) => ({
           id: r.id, closedAt: r.closed_at, reached: r.reached, themes: r.introduction?.themes ?? [],
           firstName: r.first_name, canAskForSecondChance: r.can_ask, yourRequest: r.my_request,
+          canLeaveFeedback: r.you_declined_date && !r.feedback_given,
         })),
       });
     },
@@ -212,6 +216,18 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
     },
 
     // ---- Staff ----
+
+    /** Verifiers: accounts awaiting identity checks. First name and dates only; documents stay with the provider. */
+    'GET /v1/staff/verification/queue': async (ctx) => {
+      await requireStaff(ctx, 'verification:review', { type: 'verification_queue' });
+      const rows = await q(`SELECT a.id AS "accountId", p.first_name AS "firstName", a.created_at AS "registeredAt",
+                                   (p.account_id IS NOT NULL) AS "profileComplete"
+                              FROM accounts a LEFT JOIN profiles p ON p.account_id = a.id
+                             WHERE a.status = 'pending_verification'
+                               AND NOT EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.role <> 'member')
+                             ORDER BY a.created_at`);
+      send(ctx.res, 200, { queue: rows });
+    },
 
     /** EverVow Weddings team: couples who BOTH consented, with the contact details they agreed to share. */
     'GET /v1/staff/weddings/referrals': async (ctx) => {

@@ -3,6 +3,8 @@
 // rate limiting, content screening, privacy-safe response shapes and audit records for staff actions.
 
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { resolve, extname, sep } from 'node:path';
 import { type Db, DbError } from './db.ts';
 import {
   hashPassword, verifyPassword, createSession, hashSessionToken, authorize, type Permission,
@@ -24,6 +26,8 @@ export interface ApiConfig {
   /** Requests per minute per client for auth endpoints. */
   readonly authRateLimit?: number;
   readonly now?: () => Date;
+  /** Serve static front-end files, e.g. [{ prefix: '/app/', dir: '/abs/apps/web/public' }]. */
+  readonly staticSites?: readonly { prefix: string; dir: string }[];
 }
 
 // ---- HTTP plumbing ------------------------------------------------------------------------------------------
@@ -73,6 +77,34 @@ function fromDbError(e: DbError): HttpError {
     return new HttpError(409, 'not_allowed', ours ? e.message : 'That action is not possible right now.');
   }
   return new HttpError(500, 'internal', 'Something went wrong.');
+}
+
+
+const MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+};
+
+/** Serves files under `dir` only (no path traversal), with a strict Content Security Policy. */
+async function serveStatic(res: ServerResponse, dir: string, relative: string): Promise<boolean> {
+  const root = resolve(dir);
+  const file = resolve(root, relative === '' || relative.endsWith('/') ? `${relative}index.html` : relative);
+  if (file !== root && !file.startsWith(root + sep)) return false;
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, {
+      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'x-frame-options': 'DENY',
+      'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    res.end(body);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- Rate limiting (in-memory; replace with a shared store when running more than one instance) ------------
@@ -457,7 +489,19 @@ export function createApi(config: ApiConfig): Server {
 
   return createServer(async (req, res) => {
     try {
-      const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+      const rawPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
+      if (req.method === 'GET' && config.staticSites) {
+        if (rawPath === '/') {
+          res.writeHead(302, { location: config.staticSites[0]!.prefix });
+          return void res.end();
+        }
+        for (const site of config.staticSites) {
+          const bare = site.prefix.replace(/\/$/, '');
+          if (rawPath === bare) { res.writeHead(302, { location: site.prefix }); return void res.end(); }
+          if (rawPath.startsWith(site.prefix) && (await serveStatic(res, site.dir, rawPath.slice(site.prefix.length)))) return;
+        }
+      }
+      const path = rawPath.replace(/\/+$/, '') || '/';
       const found = match(req.method ?? 'GET', path);
       if (!found) throw new HttpError(404, 'not_found', 'Not found.');
       const body = await readJson(req);

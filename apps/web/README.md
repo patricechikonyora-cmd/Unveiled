@@ -1,3 +1,3 @@
-# apps/web — responsive member web app (planned)
+# apps/web — member web app
 
-Next.js, per blueprint §5. Not scaffolded yet: Phase 0–1 covers backend foundations only, and UI work starts in Phase 5. All rules are enforced server-side through `packages/*`; this app must never decide eligibility, matching, consent or visibility on its own.
+`public/` is a dependency-free prototype of the full member journey, served by the API at `/app/` (`npm run demo`). The production app is planned in Next.js (blueprint §5) and should reuse the same API and screen copy. All rules are enforced by the API and database; the client never decides eligibility, matching, consent or visibility.
