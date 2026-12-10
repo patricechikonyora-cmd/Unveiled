@@ -1,0 +1,23 @@
+{
+  "name": "unveiled",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Unveiled by EverVow \u2014 guided, intentional relationship platform (monorepo).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@10",
+  "scripts": {
+    "test": "node --test \"tests/unit/**/*.test.ts\"",
+    "test:db": "node --test \"tests/db/**/*.test.ts\"",
+    "test:all": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "db:migrate": "node scripts/migrate.ts",
+    "db:local": "bash scripts/local-postgres.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

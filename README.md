@@ -1,0 +1,39 @@
+# Unveiled by EverVow
+
+A guided, intentional relationship platform: one match at a time, three love letters each, a coordinated blind date, and profiles revealed only after mutual consent. No swiping.
+
+**Status:** Phase 0–1 foundation (repository, schema, authentication, authorization, tests). No production services, no real users. See `docs/status-phase-0-1.md`.
+
+## Layout
+
+```text
+apps/            web, mobile, admin (planned — see each README)
+packages/
+  domain/        types, eligibility, match stage state machine, visibility, sealed decisions
+  validation/    shared input validation
+  auth/          password hashing, sessions, role-based authorization
+  api-contracts/ request/response shapes shared by all clients
+  matching/      Phase 2
+db/migrations/   ordered PostgreSQL migrations
+docs/            blueprint, architecture, decisions, privacy & safety, status
+tests/           unit/ and db/ (real PostgreSQL)
+```
+
+## Requirements
+- Node.js 22.18+ (runs TypeScript directly; `tsc` used for type checking)
+- PostgreSQL 16 (local binaries for `npm run db:local`, or any server via `TEST_DATABASE_URL`)
+
+## Commands
+
+```bash
+npm install            # dev tools only: typescript, @types/node
+npm test               # unit tests
+npm run test:db        # database tests (starts a throwaway local cluster in ./.pgdata if TEST_DATABASE_URL is unset)
+npm run typecheck
+DATABASE_URL=... npm run db:migrate
+```
+
+## Ground rules
+- Read `docs/product-blueprint.md` first. Confirmed rules are requirements; items marked *(Proposed)* are provisional; Section 11 changes need sign-off.
+- Business rules are enforced on the server and in the database, never only in a client.
+- Synthetic data only. Never commit real member details, photos, identity documents or credentials.
