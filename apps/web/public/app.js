@@ -74,6 +74,52 @@ function envelopeHero() {
     svg('circle', { cx: '60', cy: '52', r: '9', fill: '#5b2a9e' }),
     svg('text', { x: '60', y: '56', 'text-anchor': 'middle', fill: '#e9ddff', 'font-size': '10', 'font-style': 'italic', 'font-family': 'Georgia, serif' }, 'U'));
 }
+const HEART_PATH = 'M100 178C58 146 14 112 14 64 14 36 36 16 62 16c17 0 30 9 38 22 8-13 21-22 38-22 26 0 48 20 48 48 0 48-44 82-86 114z';
+const HEART_FILL = { offered: .32, love_letters: .45, first_date_decision: .58, date_scheduling: .68, date_scheduled: .78, post_date_decision: .88, unveiled: 1, relationship: 1 };
+let heartIds = 0;
+/** A neon violet heart. `fill` from 0 (empty, waiting) to 1 (full, unveiled). */
+function heart(fill = 0, label = '') {
+  const id = `h${++heartIds}`;
+  const level = svg('g', { class: 'level' },
+    svg('path', { class: 'wave', d: 'M-80 8q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0V220H-80z', fill: `url(#${id}-liquid)` }));
+  level.style.setProperty('--fill-y', `${Math.round((1 - fill) * 178 + 6)}px`);
+  return svg('svg', { class: `heart glossy${fill >= 1 ? ' full' : ''}`, viewBox: '0 0 200 190', role: 'img', 'aria-label': label || (fill > 0 ? 'Your heart is filling' : 'Waiting for your introduction') },
+    svg('defs', {},
+      svg('radialGradient', { id: `${id}-depth`, cx: '50%', cy: '40%', r: '65%' },
+        svg('stop', { offset: '.55', 'stop-color': 'rgba(0,0,0,0)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(20,4,45,.55)' })),
+      svg('linearGradient', { id: `${id}-shine`, x1: '0', y1: '0', x2: '0', y2: '1' },
+        svg('stop', { offset: '0', 'stop-color': 'rgba(255,255,255,.95)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(255,255,255,0)' })),
+      svg('linearGradient', { id: `${id}-liquid`, x1: '0', y1: '0', x2: '0', y2: '1' },
+        svg('stop', { offset: '0', 'stop-color': '#d9b8ff' }), svg('stop', { offset: '.35', 'stop-color': '#9b5cf0' }), svg('stop', { offset: '1', 'stop-color': '#4b1d8f' })),
+      svg('filter', { id: `${id}-glow`, x: '-40%', y: '-40%', width: '180%', height: '180%' },
+        svg('feGaussianBlur', { stdDeviation: '7', result: 'b' }),
+        svg('feMerge', {}, svg('feMergeNode', { in: 'b' }), svg('feMergeNode', { in: 'b' }), svg('feMergeNode', { in: 'SourceGraphic' }))),
+      svg('clipPath', { id: `${id}-clip` }, svg('path', { d: HEART_PATH }))),
+    svg('path', { class: 'halo', d: HEART_PATH, fill: 'none', stroke: '#a66bff', 'stroke-width': '10', opacity: '.55', filter: `url(#${id}-glow)` }),
+    fill > 0 ? svg('g', { 'clip-path': `url(#${id}-clip)` }, level,
+      // depth shading and a polished highlight make the liquid read as glossy glass
+      svg('path', { d: HEART_PATH, fill: `url(#${id}-depth)` }),
+      svg('path', { class: 'shine', d: 'M44 46c8-16 30-22 44-10-10 4-22 14-28 30-9-2-18-8-16-20z', fill: `url(#${id}-shine)` }),
+      svg('ellipse', { cx: '146', cy: '50', rx: '9', ry: '5', fill: 'rgba(255,255,255,.5)', transform: 'rotate(-30 146 50)' })) : svg('g', {}),
+    svg('path', { class: 'outline', d: HEART_PATH, fill: 'none', stroke: '#f1e2ff', 'stroke-width': '3.2', 'stroke-linejoin': 'round', filter: `url(#${id}-glow)` }));
+}
+
+/** A one-time shower of small glossy hearts (the unveiling only). */
+function shower() {
+  const mini = () => svg('svg', { viewBox: '0 0 200 190', 'aria-hidden': 'true' },
+    svg('defs', {}, svg('radialGradient', { id: 'mini-gloss', cx: '35%', cy: '30%' },
+      svg('stop', { offset: '0', 'stop-color': '#f3e4ff' }), svg('stop', { offset: '.4', 'stop-color': '#b27cf5' }), svg('stop', { offset: '1', 'stop-color': '#5b2a9e' }))),
+    svg('path', { d: HEART_PATH, fill: 'url(#mini-gloss)' }),
+    svg('path', { d: 'M44 46c8-16 30-22 44-10-10 4-22 14-28 30-9-2-18-8-16-20z', fill: 'rgba(255,255,255,.7)' }));
+  const spots = [[-120, 18, .1, -18], [-80, 26, .5, 10], [-40, 16, .25, -8], [10, 30, .7, 14], [55, 20, .15, -12], [95, 24, .45, 20], [130, 16, .85, -6], [-150, 14, 1, 8], [160, 22, .3, -16]];
+  return h('div', { class: 'shower', 'aria-hidden': 'true' }, spots.map(([x, size, delay, rot]) => {
+    const el = h('span', {}, mini());
+    el.style.setProperty('--x', `${x}px`); el.style.setProperty('--s', `${size}px`);
+    el.style.setProperty('--d', `${delay}s`); el.style.setProperty('--r', `${rot}deg`);
+    return el;
+  }));
+}
+
 let nextMood = '';
 /** Use the night-sky look for the next screen. */
 function moment() { nextMood = 'moment'; }
@@ -348,7 +394,8 @@ function veil(match, { compact = false } = {}) {
     return h('section', { class: 'veil', 'aria-label': 'Your match, still veiled' }, seal(),
       h('p', { class: 'who' }, 'Someone whose values meet yours'), themeChips(match));
   }
-  return h('section', { class: 'center', 'aria-label': 'Your match, still veiled' }, orb(), themeChips(match), topicTags(match));
+  return h('section', { class: 'center', 'aria-label': 'Your match, still veiled' },
+    heart(HEART_FILL[match.stage] ?? .32, 'An introduction — your heart begins to fill'), themeChips(match), topicTags(match));
 }
 
 async function journeyPage() {
@@ -376,10 +423,12 @@ async function journeyPage() {
 
 async function waitingPage(profile) {
   const fb = (await api('GET', '/v1/me/feedback')).feedback;
+  moment();
   show(
     h('div', { class: 'center' },
-      h('h1', {}, `We are looking for your introduction, ${profile.firstName}`), flourish(),
-      orb(),
+      h('h1', {}, `We are looking for your introduction, ${profile.firstName}`),
+      heart(0),
+      h('p', { class: 'heart-caption' }, 'Your heart fills when you are matched.'),
       h('div', { class: 'status-row', role: 'list', 'aria-label': 'Your matchmaking status' },
         h('span', { class: 'status-pill ok', role: 'listitem' }, 'Matchmaking on'),
         h('span', { class: 'status-pill ok', role: 'listitem' }, 'Profile complete'),
@@ -538,7 +587,7 @@ const STAGE_PAGES = {
 
   async post_date_decision(m) {
     moment();
-    return [h('div', { class: 'center' }, h('h1', {}, 'How did it go?'), orb(),
+    return [h('div', { class: 'center' }, h('h1', {}, 'How did it go?'), heart(HEART_FILL.post_date_decision, 'Almost full'),
       h('p', { class: 'lede' }, 'Answer alone, in your own time. Two yeses lift the veil.')),
       ...decisionBlock(m, 'See each other again?', 'Yes, I would like that', 'No, thank you')];
   },
@@ -546,7 +595,7 @@ const STAGE_PAGES = {
   async unveiled(m) {
     moment();
     const p = await api('GET', '/v1/me/match/profile');
-    return [h('div', { class: 'center' }, h('h1', {}, 'You are unveiled'), h('p', { class: 'promise' }, 'Love, beyond the obvious.')),
+    return [h('div', { class: 'center' }, h('h1', {}, 'You are unveiled'), heart(1, 'Your heart is full'), shower(), h('p', { class: 'promise' }, 'Love, beyond the obvious.')),
       h('section', { class: 'reveal', 'aria-label': `${p.firstName}'s profile` },
         h('div', { class: 'monogram', 'aria-hidden': 'true' }, p.firstName[0]),
         h('p', { class: 'name' }, `${p.firstName}, ${p.age}`),

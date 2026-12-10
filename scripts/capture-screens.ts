@@ -33,6 +33,7 @@ const FULL_PAGE_CSS = `.tabs { position: relative !important; } main { padding-b
   #toast:not(:empty) { position: relative !important; left: auto !important; bottom: auto !important; transform: none !important; margin: 0 auto 1rem; display: block; }`;
 const shot = async (page: Page, name: string, { viewportOnly = false } = {}) => {
   await page.waitForTimeout(250);
+  if (await page.$('.heart')) await page.waitForTimeout(3600); // let the heart draw and fill
   if (viewportOnly) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(150);
