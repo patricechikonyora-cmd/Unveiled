@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   'safety:restrict_account',
   'staff:manage_roles',
   'metrics:read_aggregate',
+  'matching:run',                // run the matching batch and the stage-expiry job
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -31,7 +32,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   moderator: ['moderation:review_content'],
   verifier: ['verification:review'],
   safety: ['safety:read_reports', 'safety:restrict_account'],
-  admin: ['staff:manage_roles', 'metrics:read_aggregate'],
+  admin: ['staff:manage_roles', 'metrics:read_aggregate', 'matching:run'],
 };
 
 /** Permissions that expose personal data or restrict members: require a stated reason and an audit record. */
@@ -42,6 +43,7 @@ export const SENSITIVE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission
   'safety:read_reports',
   'safety:restrict_account',
   'staff:manage_roles',
+  'matching:run',
 ]);
 
 export interface AuthorizationDecision {

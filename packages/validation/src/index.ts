@@ -111,3 +111,4 @@ export function validateProfileInput(raw: unknown, today: Date = new Date()): Re
   if (about !== undefined) value.about = about;
   return { ok: true, value };
 }
+export * from './letters.ts';

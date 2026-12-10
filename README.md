@@ -2,18 +2,20 @@
 
 A guided, intentional relationship platform: one match at a time, three love letters each, a coordinated blind date, and profiles revealed only after mutual consent. No swiping.
 
-**Status:** Phase 0–1 foundation (repository, schema, authentication, authorization, tests). No production services, no real users. See `docs/status-phase-0-1.md`.
+**Status:** Phases 0–2 built: foundation, matching engine, love-letter workflow and API. No production services, no real users. See `docs/status-phase-2.md`.
 
 ## Layout
 
 ```text
-apps/            web, mobile, admin (planned — see each README)
+apps/
+  api/           HTTP API (node:http)
+  web, mobile, admin  planned — see each README
 packages/
   domain/        types, eligibility, match stage state machine, visibility, sealed decisions
   validation/    shared input validation
   auth/          password hashing, sessions, role-based authorization
   api-contracts/ request/response shapes shared by all clients
-  matching/      Phase 2
+  matching/      reciprocal filters, scoring, batch allocation
 db/migrations/   ordered PostgreSQL migrations
 docs/            blueprint, architecture, decisions, privacy & safety, status
 tests/           unit/ and db/ (real PostgreSQL)
@@ -31,6 +33,7 @@ npm test               # unit tests
 npm run test:db        # database tests (starts a throwaway local cluster in ./.pgdata if TEST_DATABASE_URL is unset)
 npm run typecheck
 DATABASE_URL=... npm run db:migrate
+DATABASE_URL=... SESSION_PEPPER=... npm run api   # development server on :8080
 ```
 
 ## Ground rules

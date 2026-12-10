@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 0–1 foundation. See `product-blueprint.md` for product rules and `decisions/` for recorded decisions.
+Status: Phases 0–2 built (foundation, matching, love letters, API). See `product-blueprint.md` for product rules and `decisions/` for recorded decisions.
 
 ## Shape
 
@@ -20,7 +20,8 @@ apps/admin   (Next.js, planned)  ─┘
 | `packages/validation` | Dependency-free input validation (email, password, date of birth, profile fields) | Built (Phase 1) |
 | `packages/auth` | Password hashing (scrypt), session tokens, role-based authorization | Built (Phase 1) |
 | `packages/api-contracts` | Request/response shapes shared by web, mobile and admin | Started (auth + profile contracts) |
-| `packages/matching` | Reciprocal filters and scoring | Placeholder (Phase 2) |
+| `packages/matching` | Reciprocal filters, two-way scoring, introductions, batch allocation | Built (Phase 2) |
+| `apps/api` | HTTP API: auth, profile, matching details, match actions, staff endpoints | Built (Phase 2); see ADR 0004 |
 
 ## Defence in depth for core invariants
 
@@ -30,7 +31,8 @@ Critical rules are enforced in two places: application logic (packages) and the 
 |---|---|---|
 | Adults only | `validation.validateDateOfBirth` | `CHECK` on `profiles.date_of_birth` via `is_adult()` trigger |
 | One active match per member | state machine refuses illegal transitions | Partial unique index on `match_participants (account_id) WHERE is_active` |
-| Max three questions per participant per match | (Phase 2) | Trigger `enforce_question_limit` |
+| Up to three questions per participant, one at a time | `ask_question` | `question_number` check + sequencing trigger |
+| Legal stage transitions only | `match-stages.ts` | `matches_stage_guard` trigger + workflow functions |
 | Private profile data not exposed before reveal | `domain.canViewPrivateProfile` | `profile_access_grants` table is the only path to reveal (Phase 3 API) |
 | Sessions not reusable if the DB leaks | tokens hashed with SHA-256 + pepper | only `token_hash` stored |
 | Sensitive access is audited | `auth.authorize` returns audit-worthy decisions | append-only `audit_events` (UPDATE/DELETE blocked by trigger) |
