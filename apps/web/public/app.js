@@ -1,5 +1,6 @@
-// Unveiled member app — dependency-free prototype. All rules are enforced by the API; this only presents them.
+// Unveiled member app — dependency-free. All rules are enforced by the API; this only presents them.
 // DOM is built with createElement/textContent (never innerHTML with data), so member text cannot inject markup.
+// Visual reference: the approved handoff design (docs/design/handoff/unveiled.html).
 
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
@@ -15,10 +16,9 @@ function h(tag, attrs = {}, ...children) {
     else if (k === 'class') el.className = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function svg(tag, attrs = {}, ...children) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -26,125 +26,31 @@ function svg(tag, attrs = {}, ...children) {
   el.append(...children);
   return el;
 }
-/** Line icons drawn in the current text colour. */
-function icon(...paths) {
-  return svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-    ...paths.map((d) => svg('path', { d })));
-}
-const HEART = 'M12 20.5s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z';
-const ICONS = {
-  journey: () => icon(HEART),
-  past: () => icon('M4 6.5h16v11H4z', 'M4.5 7l7.5 6 7.5-6'),
-  updates: () => icon('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0'),
-  safety: () => icon('M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z', 'M9 12l2 2 4-4'),
-  signout: () => icon('M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3', 'M10 8l-4 4 4 4', 'M6 12h10'),
-  values: () => icon('M12 3l2.6 5.6 6.1.7-4.5 4.1 1.2 6-5.4-3.1-5.4 3.1 1.2-6-4.5-4.1 6.1-.7z'),
-  future: () => icon('M3 18h18', 'M6 18a6 6 0 0 1 12 0', 'M12 6V4', 'M5 9.5 3.6 8.1', 'M19 9.5l1.4-1.4'),
-  talk: () => icon('M4 5h16v10H9l-5 4z', 'M8 9.5h8', 'M8 12h5'),
-  home: () => icon('M4 11l8-6 8 6', 'M6 10v9h12v-9', 'M10 19v-5h4v5'),
-  pin: () => icon('M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z', 'M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'),
-  smile: () => icon('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8', 'M9 9.5h.01', 'M15 9.5h.01'),
+const icon = (...paths) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...paths.map((d) => svg('path', { d })));
+
+const TAB_ICONS = {
+  home: () => icon('m3 10 9-7 9 7v10h-6v-6H9v6H3z'),
+  connect: () => icon('M20 5c-3-3-7-1-8 2-1-3-5-5-8-2-5 5 3 11 8 15 5-4 13-10 8-15Z'),
+  explore: () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('circle', { cx: '12', cy: '12', r: '9' }), svg('path', { d: 'm15 9-2 5-5 2 2-5z' })),
+  journey: () => icon('M5 3h14v18H5zM8 7h8M8 11h8M8 15h5'),
+  you: () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('circle', { cx: '12', cy: '7', r: '4' }), svg('path', { d: 'M4 21v-2a8 8 0 0 1 16 0v2' })),
 };
-const THEME_CHIPS = [
-  ['values', 'Core values', 'values'], ['futur', 'Your future', 'future'], ['communicat', 'Communication', 'talk'], ['lifestyle', 'Lifestyle', 'home'],
-];
-const TOPIC_WORDS = [['faith', 'Faith'], ['family', 'Family'], ['purpose', 'Purpose'], ['disagreement', 'Love & conflict'], ['money', 'Money']];
+const BELL = () => icon('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0');
 
-/** A glowing, veiled orb: your match before you know who they are. */
-function orb() {
-  return svg('svg', { class: 'orb', viewBox: '0 0 200 200', 'aria-hidden': 'true' },
-    svg('defs', {},
-      svg('radialGradient', { id: 'orb-core', cx: '45%', cy: '40%' },
-        svg('stop', { offset: '0', 'stop-color': '#fff7e6' }), svg('stop', { offset: '.45', 'stop-color': '#c9a8ff' }), svg('stop', { offset: '1', 'stop-color': '#5b2a9e' })),
-      svg('radialGradient', { id: 'orb-halo' }, svg('stop', { offset: '0', 'stop-color': 'rgba(201,168,255,.55)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(201,168,255,0)' })),
-      svg('linearGradient', { id: 'orb-veil', x1: '0', y1: '0', x2: '0', y2: '1' },
-        svg('stop', { offset: '0', 'stop-color': 'rgba(255,255,255,.75)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(255,255,255,.05)' }))),
-    svg('circle', { class: 'glow', cx: '100', cy: '100', r: '96', fill: 'url(#orb-halo)' }),
-    svg('circle', { cx: '100', cy: '104', r: '54', fill: 'url(#orb-core)' }),
-    svg('path', { class: 'fold', d: 'M100 30c-34 6-52 30-56 64 8 30 22 52 22 52s8-30 34-30 34 30 34 30 14-22 22-52c-4-34-22-58-56-64z', fill: 'url(#orb-veil)', opacity: '.85' }),
-    svg('path', { class: 'fold', d: 'M100 30c-10 22-12 60-6 116M100 30c10 22 12 60 6 116', stroke: 'rgba(255,255,255,.55)', 'stroke-width': '1', fill: 'none' }),
-    svg('path', { d: 'M100 22l4 8-4 8-4-8z', fill: '#e8d6ad' }));
-}
-/** An envelope whose flap gently opens. */
-function envelopeHero() {
-  return svg('svg', { class: 'envelope-hero', viewBox: '0 0 120 84', 'aria-hidden': 'true' },
-    svg('rect', { x: '6', y: '14', width: '108', height: '64', rx: '8', fill: '#fffaf0', stroke: '#b89a5e', 'stroke-width': '1.5' }),
-    svg('path', { d: 'M8 74l42-30M112 74L70 44', stroke: '#e3d2ab', 'stroke-width': '1.5', fill: 'none' }),
-    svg('path', { class: 'flap', d: 'M6 16l54 38 54-38', fill: '#f4e8cc', stroke: '#b89a5e', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
-    svg('circle', { cx: '60', cy: '52', r: '9', fill: '#5b2a9e' }),
-    svg('text', { x: '60', y: '56', 'text-anchor': 'middle', fill: '#e9ddff', 'font-size': '10', 'font-style': 'italic', 'font-family': 'Georgia, serif' }, 'U'));
-}
-const HEART_PATH = 'M100 178C58 146 14 112 14 64 14 36 36 16 62 16c17 0 30 9 38 22 8-13 21-22 38-22 26 0 48 20 48 48 0 48-44 82-86 114z';
-const HEART_FILL = { offered: .32, love_letters: .45, first_date_decision: .58, date_scheduling: .68, date_scheduled: .78, post_date_decision: .88, unveiled: 1, relationship: 1 };
 let heartIds = 0;
-/** A neon violet heart. `fill` from 0 (empty, waiting) to 1 (full, unveiled). */
-function heart(fill = 0, label = '') {
-  const id = `h${++heartIds}`;
-  const level = svg('g', { class: 'level' },
-    svg('path', { class: 'wave', d: 'M-80 8q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0V220H-80z', fill: `url(#${id}-liquid)` }));
-  level.style.setProperty('--fill-y', `${Math.round((1 - fill) * 178 + 6)}px`);
-  return svg('svg', { class: `heart glossy${fill >= 1 ? ' full' : ''}`, viewBox: '0 0 200 190', role: 'img', 'aria-label': label || (fill > 0 ? 'Your heart is filling' : 'Waiting for your introduction') },
-    svg('defs', {},
-      svg('radialGradient', { id: `${id}-depth`, cx: '50%', cy: '40%', r: '65%' },
-        svg('stop', { offset: '.55', 'stop-color': 'rgba(0,0,0,0)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(20,4,45,.55)' })),
-      svg('linearGradient', { id: `${id}-shine`, x1: '0', y1: '0', x2: '0', y2: '1' },
-        svg('stop', { offset: '0', 'stop-color': 'rgba(255,255,255,.95)' }), svg('stop', { offset: '1', 'stop-color': 'rgba(255,255,255,0)' })),
-      svg('linearGradient', { id: `${id}-liquid`, x1: '0', y1: '0', x2: '0', y2: '1' },
-        svg('stop', { offset: '0', 'stop-color': '#d9b8ff' }), svg('stop', { offset: '.35', 'stop-color': '#9b5cf0' }), svg('stop', { offset: '1', 'stop-color': '#4b1d8f' })),
-      svg('filter', { id: `${id}-glow`, x: '-40%', y: '-40%', width: '180%', height: '180%' },
-        svg('feGaussianBlur', { stdDeviation: '7', result: 'b' }),
-        svg('feMerge', {}, svg('feMergeNode', { in: 'b' }), svg('feMergeNode', { in: 'b' }), svg('feMergeNode', { in: 'SourceGraphic' }))),
-      svg('clipPath', { id: `${id}-clip` }, svg('path', { d: HEART_PATH }))),
-    svg('path', { class: 'halo', d: HEART_PATH, fill: 'none', stroke: '#a66bff', 'stroke-width': '10', opacity: '.55', filter: `url(#${id}-glow)` }),
-    fill > 0 ? svg('g', { 'clip-path': `url(#${id}-clip)` }, level,
-      // depth shading and a polished highlight make the liquid read as glossy glass
-      svg('path', { d: HEART_PATH, fill: `url(#${id}-depth)` }),
-      svg('path', { class: 'shine', d: 'M44 46c8-16 30-22 44-10-10 4-22 14-28 30-9-2-18-8-16-20z', fill: `url(#${id}-shine)` }),
-      svg('ellipse', { cx: '146', cy: '50', rx: '9', ry: '5', fill: 'rgba(255,255,255,.5)', transform: 'rotate(-30 146 50)' })) : svg('g', {}),
-    svg('path', { class: 'outline', d: HEART_PATH, fill: 'none', stroke: '#f1e2ff', 'stroke-width': '3.2', 'stroke-linejoin': 'round', filter: `url(#${id}-glow)` }));
+/** The glossy heart: purple and floating while you wait, ruby red and beating once you are matched. */
+function heart(red) {
+  const id = `hg${++heartIds}`;
+  const c = red ? ['#ffc2ce', '#ff668b', '#db154e', '#960b38'] : ['#f2daff', '#bf83f1', '#8c43ca', '#57218b'];
+  return h('div', { class: `heart${red ? ' red' : ''}`, 'aria-hidden': 'true' }, h('i'), h('i'), h('i'),
+    svg('svg', { viewBox: '0 0 110 110' },
+      svg('defs', {}, svg('radialGradient', { id, cx: '.3', cy: '.2', r: '.9' },
+        svg('stop', { 'stop-color': c[0] }), svg('stop', { offset: '.35', 'stop-color': c[1] }),
+        svg('stop', { offset: '.75', 'stop-color': c[2] }), svg('stop', { offset: '1', 'stop-color': c[3] }))),
+      svg('path', { d: 'M55 96C45 87 7 62 7 34C7 9 38 3 55 25C73 3 103 9 103 34C103 62 65 87 55 96Z', fill: `url(#${id})` }),
+      svg('path', { d: 'M18 32Q21 13 43 23', stroke: 'white', 'stroke-opacity': '.7', 'stroke-width': '4', fill: 'none', 'stroke-linecap': 'round' })));
 }
-
-/** A one-time shower of small glossy hearts (the unveiling only). */
-function shower() {
-  const mini = () => svg('svg', { viewBox: '0 0 200 190', 'aria-hidden': 'true' },
-    svg('defs', {}, svg('radialGradient', { id: 'mini-gloss', cx: '35%', cy: '30%' },
-      svg('stop', { offset: '0', 'stop-color': '#f3e4ff' }), svg('stop', { offset: '.4', 'stop-color': '#b27cf5' }), svg('stop', { offset: '1', 'stop-color': '#5b2a9e' }))),
-    svg('path', { d: HEART_PATH, fill: 'url(#mini-gloss)' }),
-    svg('path', { d: 'M44 46c8-16 30-22 44-10-10 4-22 14-28 30-9-2-18-8-16-20z', fill: 'rgba(255,255,255,.7)' }));
-  const spots = [[-120, 18, .1, -18], [-80, 26, .5, 10], [-40, 16, .25, -8], [10, 30, .7, 14], [55, 20, .15, -12], [95, 24, .45, 20], [130, 16, .85, -6], [-150, 14, 1, 8], [160, 22, .3, -16]];
-  return h('div', { class: 'shower', 'aria-hidden': 'true' }, spots.map(([x, size, delay, rot]) => {
-    const el = h('span', {}, mini());
-    el.style.setProperty('--x', `${x}px`); el.style.setProperty('--s', `${size}px`);
-    el.style.setProperty('--d', `${delay}s`); el.style.setProperty('--r', `${rot}deg`);
-    return el;
-  }));
-}
-
-let nextMood = '';
-/** Use the night-sky look for the next screen. */
-function moment() { nextMood = 'moment'; }
-/** Two wedding rings, champagne and royal purple. */
-function rings() {
-  return svg('svg', { class: 'rings', viewBox: '0 0 128 84', 'aria-hidden': 'true' },
-    svg('circle', { cx: '50', cy: '48', r: '26', fill: 'none', stroke: '#b89a5e', 'stroke-width': '5' }),
-    svg('circle', { cx: '78', cy: '48', r: '26', fill: 'none', stroke: '#5b2a9e', 'stroke-width': '5' }),
-    svg('path', { d: 'M50 22l-6-8h12z', fill: '#efe2c2', stroke: '#b89a5e', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }));
-}
-/** A small gold flourish to close a heading. */
-function flourish() {
-  return svg('svg', { class: 'flourish', viewBox: '0 0 92 14', 'aria-hidden': 'true' },
-    svg('path', { d: 'M2 7h32M58 7h32', stroke: 'currentColor', 'stroke-width': '1', fill: 'none' }),
-    svg('path', { d: 'M46 2l5 5-5 5-5-5z', fill: 'currentColor' }));
-}
-/** The wax seal on the veil. */
-function seal() {
-  return svg('svg', { class: 'seal', viewBox: '0 0 40 40', 'aria-hidden': 'true' },
-    svg('defs', {}, svg('radialGradient', { id: 'wax', cx: '35%', cy: '30%' },
-      svg('stop', { offset: '0', 'stop-color': '#9a6df0' }), svg('stop', { offset: '1', 'stop-color': '#4b1d8f' }))),
-    svg('circle', { cx: '20', cy: '20', r: '18', fill: 'url(#wax)' }),
-    svg('circle', { cx: '20', cy: '20', r: '13.5', fill: 'none', stroke: 'rgba(255,255,255,.35)', 'stroke-width': '1' }),
-    svg('path', { d: 'M20 27s-7-4.3-7-9.4A4 4 0 0 1 20 15a4 4 0 0 1 7 2.6c0 5.1-7 9.4-7 9.4z', fill: 'rgba(255,255,255,.85)' }));
-}
+const bigHeart = (red = true) => h('div', { class: `bigheart${red ? '' : ' calm'}` }, heart(red));
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -168,8 +74,8 @@ function toast(msg) {
   toast.t = setTimeout(() => { toastEl.textContent = ''; }, 4000);
 }
 
-/** Wraps an action: disables the button, shows errors inline, re-renders on success. */
-function act(fn, { then = render, message } = {}) {
+/** Wraps an action: disables the button, shows errors, re-renders (or navigates) on success. */
+function act(fn, { then = render, go, message } = {}) {
   return async (ev) => {
     ev?.preventDefault?.();
     const btn = ev?.submitter ?? ev?.currentTarget;
@@ -177,7 +83,7 @@ function act(fn, { then = render, message } = {}) {
     try {
       await fn(ev);
       if (message) toast(message);
-      await then();
+      if (go) navigate(go); else await then();
     } catch (e) {
       toast(e.message);
       if (e.status === 401) await render();
@@ -187,24 +93,51 @@ function act(fn, { then = render, message } = {}) {
   };
 }
 
-function formData(form) {
-  return Object.fromEntries(new FormData(form).entries());
-}
+const formData = (form) => Object.fromEntries(new FormData(form).entries());
+const when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const titleCase = (t) => String(t).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const navigate = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 
-function when(iso) {
-  return new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Drafts survive navigation and reloads on this device. Private text is never sent anywhere until you choose to.
+const store = {
+  get(k) { try { return localStorage.getItem(`unveiled:${k}`); } catch { return null; } },
+  set(k, v) { try { if (v) localStorage.setItem(`unveiled:${k}`, v); else localStorage.removeItem(`unveiled:${k}`); } catch { /* storage unavailable */ } },
+  /** Signing out removes every draft from this device. */
+  clearAll() { try { Object.keys(localStorage).filter((k) => k.startsWith('unveiled:')).forEach((k) => localStorage.removeItem(k)); } catch { /* storage unavailable */ } },
+};
+function draftArea(key, attrs) {
+  const el = h('textarea', { ...attrs, oninput: (e) => store.set(`draft:${key}`, e.target.value) });
+  el.value = store.get(`draft:${key}`) ?? '';
+  return el;
 }
+const clearDraft = (key) => store.set(`draft:${key}`, '');
+
+// Small building blocks from the design reference.
+const back = (to, label = 'Back') => h('a', { class: 'back', href: to }, `‹ ${label}`);
+const card = (...c) => h('div', { class: 'card' }, ...c);
+const link = (href, text, cls = 'primary') => h('a', { class: cls, href }, text);
+const line = (glyph, title, sub, href) => h('a', { class: 'line', href },
+  h('span', { 'aria-hidden': 'true' }, glyph), h('div', {}, h('b', {}, title), h('small', {}, sub)), h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'));
+const tile = (glyph, title, sub, href, color) => h('a', { class: `tile c${color}`, href },
+  h('span', { 'aria-hidden': 'true' }, glyph), h('b', {}, title), h('small', {}, sub));
+const havenLink = () => h('a', { class: 'haven', href: '#/haven' }, h('span', { class: 'moon', 'aria-hidden': 'true' }, '☾'),
+  h('span', {}, h('b', {}, 'The Haven'), h('small', {}, 'A little space for your heart.')), h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'));
+const progress = (n, of = 3) => h('div', { class: 'progress', 'aria-hidden': 'true' }, Array.from({ length: of }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
+const exploreTiles = () => [
+  tile('✺', 'Discovery Rooms', 'Know yourself', '#/rooms', 0),
+  tile('✉', 'Future Letters', 'From your heart', '#/letters', 1),
+  tile('◉', 'Relationship Lab', 'Grow in love', '#/lab', 2),
+  tile('∞', 'Second Chance', 'Another chapter', '#/past', 3),
+];
+const supportCard = () => h('div', { class: 'card warm' }, h('b', {}, 'Need human support?'), h('br'), h('a', { href: '#/help' }, 'Find support'));
 
 let lastView = '';
 function show(...nodes) {
-  const list = nodes.flat().filter((n) => n !== null && n !== undefined && n !== false);
-  document.body.dataset.mood = nextMood;
-  nextMood = '';
-  main.replaceChildren(...list);
+  main.replaceChildren(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
   const view = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
   if (view !== lastView) {
     main.classList.remove('enter');
-    void main.offsetWidth; // restart the entrance animation
+    void main.offsetWidth;
     main.classList.add('enter');
     window.scrollTo({ top: 0 });
     lastView = view;
@@ -213,52 +146,68 @@ function show(...nodes) {
   window.dispatchEvent(new Event('unveiled:rendered'));
 }
 
-// ---------- navigation ----------
+// ---------- shell ----------
 
-const routes = {
-  '#/': journeyPage,
-  '#/past': pastPage,
-  '#/safety': safetyPage,
-  '#/updates': updatesPage,
+const STAGE_TITLE = {
+  offered: 'A new connection', love_letters: 'Your love letters', first_date_decision: 'Shall we meet?', date_scheduling: 'Planning your date',
+  date_scheduled: 'Your date is confirmed', post_date_decision: 'After your date', unveiled: 'You are unveiled', relationship: 'Growing together',
 };
 
-async function renderNav(signedIn) {
+async function renderShell(signedIn, matched) {
   const top = document.getElementById('top-actions');
   if (!signedIn) { nav.replaceChildren(); top.replaceChildren(); return; }
   let unread = 0;
   try { unread = (await api('GET', '/v1/me/notifications')).notifications.filter((n) => !n.read).length; } catch { /* ignore */ }
-  const here = location.hash || '#/';
-  const tab = (href, label, key, extra) => h('a', { href, 'aria-current': here === href ? 'page' : false }, ICONS[key](), h('span', {}, label), extra);
-  nav.replaceChildren(
-    tab('#/', 'Journey', 'journey'),
-    tab('#/past', 'Past', 'past'),
-    tab('#/updates', 'Updates', 'updates', unread ? h('span', { class: 'badge', 'aria-label': `${unread} unread` }, unread > 9 ? '9+' : unread) : null),
-    tab('#/safety', 'Safety', 'safety'),
-  );
-  top.replaceChildren(h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Sign out', title: 'Sign out',
-    onclick: act(() => api('POST', '/v1/auth/logout'), { message: 'Signed out. Until next time.' }) }, ICONS.signout()));
+  const here = (location.hash || '#/').split('/')[1] || '';
+  const tabs = [['', 'Home', 'home'], ['connect', 'Connect', 'connect'], ['explore', 'Explore', 'explore'], ['journey', 'Journey', 'journey'], ['you', 'You', 'you']];
+  nav.replaceChildren(...tabs.map(([path, label, key]) => h('a', {
+    href: `#/${path}`, class: key === 'connect' && matched ? 'glow' : false, 'aria-current': here === path ? 'page' : false,
+    'aria-label': key === 'connect' && matched ? `${label}, you have an active connection` : false,
+  }, TAB_ICONS[key](), label)));
+  top.replaceChildren(
+    h('a', { class: 'round', href: '#/updates', 'aria-label': unread ? `Notifications, ${unread} unread` : 'Notifications' }, BELL(),
+      unread ? h('span', { class: 'badge', 'aria-hidden': 'true' }, unread > 9 ? '9+' : unread) : null),
+    h('a', { class: 'round', href: '#/you', 'aria-label': 'Your profile' }, TAB_ICONS.you()));
 }
 
+const ROUTES = {
+  '': homePage, connect: connectPage, explore: explorePage, journey: journeyPage, you: youPage,
+  rooms: roomsPage, room: roomPage, report: reportPage, sharing: sharingPage, reflection: reflectionPage, letters: lettersPage,
+  lab: labPage, poll: pollPage, stories: storiesPage,
+  haven: havenPage, feeling: feelingPage, guide: guidePage, breathe: breathePage, ground: groundPage, unsent: unsentPage,
+  journal: journalPage, human: humanPage, help: helpPage,
+  past: pastPage, matchmaking: matchmakingPage, profile: profileEditPage, privacy: privacyPage, safety: safetyPage,
+  updates: updatesPage, messages: messagesPage, leave: leavePage,
+};
+
+let ctxCache = null;
 async function render() {
+  stopBreathing();
   let me = null;
   try { me = await api('GET', '/v1/me'); } catch (e) { if (e.status !== 401) throw e; }
-  await renderNav(Boolean(me));
-  if (!me) return authPage();
-  const page = routes[location.hash] ?? journeyPage;
-  return page(me);
+  if (!me) { await renderShell(false); return authPage(); }
+  let profile = null;
+  try { profile = await api('GET', '/v1/me/profile'); } catch (e) { if (e.status !== 404) throw e; }
+  if (!profile) { await renderShell(false); return onboardingPage(); }
+  const { match } = await api('GET', '/v1/me/match');
+  ctxCache = { me, profile, match };
+  await renderShell(true, Boolean(match));
+  const [, route = '', ...params] = (location.hash || '#/').split('/');
+  const page = ROUTES[route] ?? homePage;
+  return page(ctxCache, ...params.map(decodeURIComponent));
 }
-
-window.addEventListener('hashchange', () => render());
+window.addEventListener('hashchange', () => render().catch(fatal));
+const fatal = (e) => show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e.message));
 
 // ---------- sign in / create account ----------
 
 function authPage(mode = 'signin') {
   const signin = mode === 'signin';
-  const form = h('form', { class: 'panel', onsubmit: act(async (ev) => {
+  const form = h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
     if (signin) await api('POST', '/v1/auth/login', { email: d.email, password: d.password });
     else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? '2026-12' : '' });
-  }) },
+  }, { go: location.hash || '#/' }) },
     h('label', { for: 'email' }, 'Email'),
     h('input', { id: 'email', name: 'email', type: 'email', autocomplete: 'email', required: true }),
     h('label', { for: 'password' }, 'Password', signin ? null : h('span', { class: 'hint' }, 'At least 12 characters. A short sentence works well.')),
@@ -268,23 +217,18 @@ function authPage(mode = 'signin') {
       h('input', { id: 'dob', name: 'dateOfBirth', type: 'date', required: true }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'terms', required: true }), 'I agree to the terms and privacy policy.'),
     ],
-    h('div', { class: 'actions' },
-      h('button', { type: 'submit' }, signin ? 'Sign in' : 'Create account'),
-      h('button', { type: 'button', class: 'quiet', onclick: () => authPage(signin ? 'register' : 'signin') },
-        signin ? 'New here? Create an account' : 'Already a member? Sign in')),
-  );
-  moment();
+    h('button', { type: 'submit', class: 'primary' }, signin ? 'Sign in' : 'Create account'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => authPage(signin ? 'register' : 'signin') },
+      signin ? 'New here? Create an account' : 'Already a member? Sign in'));
   show(
-    h('div', { class: 'hero' },
-      rings(),
-      h('p', { class: 'promise' }, 'Love, beyond the obvious.'),
-      h('h1', {}, 'No swiping. One introduction at a time.'),
-      h('p', { class: 'lede' }, 'Write first. Meet next. See each other last.')),
-    form,
-  );
+    h('div', { class: 'hero' }, h('span', { class: 'eyebrow' }, 'Unveiled by EverVow'),
+      h('h2', {}, 'Love, beyond the obvious.'), h('p', {}, 'No swiping. One introduction at a time.'), heart(false)),
+    h('h1', {}, signin ? 'Welcome back.' : 'Begin with intention.'),
+    h('p', {}, 'Write first. Meet next. See each other last.'),
+    form);
 }
 
-// ---------- onboarding ----------
+// ---------- onboarding and profile ----------
 
 const QUESTIONS = [
   ['q_faith_central', 'core_values', 'My faith or spiritual life guides my everyday decisions.'],
@@ -299,453 +243,818 @@ const QUESTIONS = [
 const AGREE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
 const IMPORTANCE = ['A little', 'Quite a lot', 'A great deal'];
 const FAITHS = ['christian', 'muslim', 'jewish', 'hindu', 'buddhist', 'sikh', 'spiritual', 'none', 'other'];
+const scale = (name, labels, checkedIndex) => h('div', { class: 'scale', role: 'radiogroup' },
+  labels.map((l, i) => h('label', {}, h('input', { type: 'radio', name, value: i + 1, required: true, checked: i === checkedIndex }), h('span', {}, l))));
 
-function scale(name, labels, checkedIndex) {
-  return h('div', { class: 'scale', role: 'radiogroup' },
-    labels.map((l, i) => h('label', {}, h('input', { type: 'radio', name, value: i + 1, required: true, checked: i === checkedIndex }), h('span', {}, l))));
-}
-
-function onboardingPage() {
-  const form = h('form', { onsubmit: act(async (ev) => {
+function profileForm(existing, { submitLabel, then, matching = true }) {
+  const p = existing ?? {};
+  const sel = (v, cur) => (v === cur ? true : false);
+  return h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
     await api('PUT', '/v1/me/profile', {
       firstName: d.firstName, dateOfBirth: d.dateOfBirth, gender: d.gender, seekingGenders: [d.seeking],
       city: d.city, countryCode: d.countryCode, intent: d.intent, about: d.about || undefined,
     });
-    const attributes = { faith: d.faith, wants_children: d.wants_children };
+    if (!matching) return;
     const nonNegotiables = {};
     if (d.faith_required) nonNegotiables.faith = [d.faith];
     if (d.children_required) nonNegotiables.wants_children = [d.wants_children];
     await api('PUT', '/v1/me/matching', {
-      ageMin: Number(d.ageMin), ageMax: Number(d.ageMax), attributes, nonNegotiables,
+      ageMin: Number(d.ageMin), ageMax: Number(d.ageMax), attributes: { faith: d.faith, wants_children: d.wants_children }, nonNegotiables,
       answers: QUESTIONS.map(([key, dimension]) => ({ questionKey: key, dimension, value: Number(d[key]), importance: Number(d[`${key}_imp`]) })),
     });
-  }, { message: 'Profile saved.' }) },
-    h('div', { class: 'panel' },
-      h('h2', {}, 'About you'),
-      h('p', { class: 'muted' }, 'Only you can see this until you are unveiled to a match.'),
-      h('div', { class: 'row' },
-        h('div', {}, h('label', { for: 'fn' }, 'First name'), h('input', { id: 'fn', name: 'firstName', type: 'text', required: true, maxlength: 50, autocomplete: 'given-name' })),
-        h('div', {}, h('label', { for: 'dob2' }, 'Date of birth'), h('input', { id: 'dob2', name: 'dateOfBirth', type: 'date', required: true }))),
-      h('div', { class: 'row' },
-        h('div', {}, h('label', { for: 'g' }, 'I am a'), h('select', { id: 'g', name: 'gender' }, h('option', { value: 'woman' }, 'Woman'), h('option', { value: 'man' }, 'Man'))),
-        h('div', {}, h('label', { for: 's' }, 'I would like to meet a'), h('select', { id: 's', name: 'seeking' }, h('option', { value: 'man' }, 'Man'), h('option', { value: 'woman' }, 'Woman')))),
-      h('div', { class: 'row' },
-        h('div', {}, h('label', { for: 'c' }, 'City'), h('input', { id: 'c', name: 'city', type: 'text', required: true, autocomplete: 'address-level2' })),
-        h('div', {}, h('label', { for: 'cc' }, 'Country'), h('select', { id: 'cc', name: 'countryCode' }, ['US', 'CA', 'GB'].map((c) => h('option', { value: c }, c))))),
-      h('label', { for: 'i' }, 'I am looking for'),
-      h('select', { id: 'i', name: 'intent' }, h('option', { value: 'marriage' }, 'Marriage'), h('option', { value: 'long_term' }, 'A serious long-term relationship')),
-      h('label', { for: 'ab' }, 'A few words about you', h('span', { class: 'hint' }, 'Shown only after you are unveiled.')),
-      h('textarea', { id: 'ab', name: 'about', maxlength: 2000 }),
-    ),
-    h('div', { class: 'panel' },
-      h('h2', {}, 'What matters to you'),
-      h('p', { class: 'muted' }, 'We compare answers in both directions and only introduce people who suit each other.'),
-      QUESTIONS.map(([key, , text]) => h('fieldset', {},
-        h('legend', {}, text),
-        scale(key, AGREE, 2),
-        h('p', { class: 'muted', style: false }, 'How much does this matter to you?'),
-        scale(`${key}_imp`, IMPORTANCE, 1),
-      )),
-    ),
-    h('div', { class: 'panel' },
-      h('h2', {}, 'Your must-haves'),
-      h('label', { for: 'f' }, 'My faith'),
-      h('select', { id: 'f', name: 'faith' }, FAITHS.map((f) => h('option', { value: f }, f[0].toUpperCase() + f.slice(1)))),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'faith_required' }), 'Only introduce me to people who share my faith'),
-      h('label', { for: 'wc' }, 'Do you want children?'),
-      h('select', { id: 'wc', name: 'wants_children' }, h('option', { value: 'yes' }, 'Yes'), h('option', { value: 'no' }, 'No'), h('option', { value: 'open' }, 'Open to it')),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'children_required' }), 'Only introduce me to people who answered the same'),
-      h('div', { class: 'row' },
-        h('div', {}, h('label', { for: 'amin' }, 'Age from'), h('input', { id: 'amin', name: 'ageMin', type: 'text', inputmode: 'numeric', value: '25', required: true })),
-        h('div', {}, h('label', { for: 'amax' }, 'Age to'), h('input', { id: 'amax', name: 'ageMax', type: 'text', inputmode: 'numeric', value: '40', required: true }))),
-    ),
-    h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Save my profile')),
-  );
-  show(h('h1', {}, 'Tell us who you are'), h('p', { class: 'lede' }, 'This takes about five minutes. There are no photos to judge and no profiles to browse.'), form);
+  }, { message: 'Profile saved.', go: then }) },
+    h('h2', {}, 'About you'),
+    h('p', { class: 'muted' }, 'Only you can see this until you are unveiled to a match.'),
+    h('div', { class: 'row' },
+      h('div', {}, h('label', { for: 'fn' }, 'First name'), h('input', { id: 'fn', name: 'firstName', type: 'text', required: true, maxlength: 50, autocomplete: 'given-name', value: p.firstName ?? false })),
+      h('div', {}, h('label', { for: 'dob2' }, 'Date of birth'), h('input', { id: 'dob2', name: 'dateOfBirth', type: 'date', required: true, value: p.dateOfBirth ?? false }))),
+    h('div', { class: 'row' },
+      h('div', {}, h('label', { for: 'g' }, 'I am a'), h('select', { id: 'g', name: 'gender' }, h('option', { value: 'woman', selected: sel('woman', p.gender) }, 'Woman'), h('option', { value: 'man', selected: sel('man', p.gender) }, 'Man'))),
+      h('div', {}, h('label', { for: 's' }, 'I would like to meet a'), h('select', { id: 's', name: 'seeking' }, h('option', { value: 'man', selected: sel('man', p.seekingGenders?.[0]) }, 'Man'), h('option', { value: 'woman', selected: sel('woman', p.seekingGenders?.[0]) }, 'Woman')))),
+    h('div', { class: 'row' },
+      h('div', {}, h('label', { for: 'c' }, 'City'), h('input', { id: 'c', name: 'city', type: 'text', required: true, autocomplete: 'address-level2', value: p.city ?? false })),
+      h('div', {}, h('label', { for: 'cc' }, 'Country'), h('select', { id: 'cc', name: 'countryCode' }, ['US', 'CA', 'GB'].map((c) => h('option', { value: c, selected: sel(c, p.countryCode) }, c))))),
+    h('label', { for: 'i' }, 'I am looking for'),
+    h('select', { id: 'i', name: 'intent' }, h('option', { value: 'marriage', selected: sel('marriage', p.intent) }, 'Marriage'), h('option', { value: 'long_term', selected: sel('long_term', p.intent) }, 'A serious long-term relationship')),
+    h('label', { for: 'ab' }, 'A few words about you', h('span', { class: 'hint' }, 'Shown only after you are unveiled.')),
+    (() => { const t = h('textarea', { id: 'ab', name: 'about', maxlength: 2000 }); t.value = p.about ?? ''; return t; })(),
+    !matching ? null : [h('h2', {}, 'What matters to you'),
+    h('p', { class: 'muted' }, 'We compare answers in both directions and only introduce people who suit each other.'),
+    QUESTIONS.map(([key, , text]) => h('fieldset', {}, h('legend', {}, text), scale(key, AGREE, 2),
+      h('p', { class: 'muted' }, 'How much does this matter to you?'), scale(`${key}_imp`, IMPORTANCE, 1))),
+    h('h2', {}, 'Your must-haves'),
+    h('label', { for: 'f' }, 'My faith'),
+    h('select', { id: 'f', name: 'faith' }, FAITHS.map((f) => h('option', { value: f }, titleCase(f)))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'faith_required' }), 'Only introduce me to people who share my faith'),
+    h('label', { for: 'wc' }, 'Do you want children?'),
+    h('select', { id: 'wc', name: 'wants_children' }, h('option', { value: 'yes' }, 'Yes'), h('option', { value: 'no' }, 'No'), h('option', { value: 'open' }, 'Open to it')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'children_required' }), 'Only introduce me to people who answered the same'),
+    h('div', { class: 'row' },
+      h('div', {}, h('label', { for: 'amin' }, 'Age from'), h('input', { id: 'amin', name: 'ageMin', type: 'text', inputmode: 'numeric', value: '25', required: true })),
+      h('div', {}, h('label', { for: 'amax' }, 'Age to'), h('input', { id: 'amax', name: 'ageMax', type: 'text', inputmode: 'numeric', value: '40', required: true })))],
+    h('button', { type: 'submit', class: 'primary' }, submitLabel));
 }
 
-// ---------- journey ----------
-
-const STEPS = ['Introduced', 'Love letters', 'Decide to meet', 'Plan the date', 'The date', 'After the date', 'Unveiled'];
-const STAGE_STEP = { offered: 0, love_letters: 1, first_date_decision: 2, date_scheduling: 3, date_scheduled: 4, post_date_decision: 5, unveiled: 6, relationship: 6 };
-
-function journeyBar(stage) {
-  const now = STAGE_STEP[stage] ?? 0;
-  return h('ol', { class: 'journey', 'aria-label': 'Your journey' },
-    STEPS.map((s, i) => h('li', { 'data-state': i < now ? 'done' : i === now ? 'now' : 'next', 'aria-current': i === now ? 'step' : false },
-      h('span', { class: 'n' }, i + 1), h('span', { class: 'label' }, s))));
+function onboardingPage() {
+  show(h('h1', {}, 'Tell us who you are'),
+    h('p', {}, 'About five minutes. No photos to judge, no profiles to browse.'),
+    profileForm(null, { submitLabel: 'Save my profile', then: '#/' }));
+}
+function profileEditPage({ profile }) {
+  show(back('#/matchmaking'), h('h1', {}, 'Your profile'), profileForm(profile, { submitLabel: 'Save changes', then: '#/matchmaking', matching: false }),
+    h('p', { class: 'muted' }, 'To change your values questionnaire or must-haves, contact EverVow.'));
 }
 
-function themeChips(match) {
-  const themes = (match.introduction?.themes ?? []).join(' ').toLowerCase();
-  const chips = THEME_CHIPS.filter(([key]) => themes.includes(key));
-  return chips.length ? h('div', { class: 'chips', role: 'list', 'aria-label': 'What you share' },
-    chips.map(([, label, ic]) => h('div', { class: 'chip', role: 'listitem' }, ICONS[ic](), label))) : null;
-}
-function topicTags(match) {
-  const topics = (match.introduction?.suggestedTopics ?? []).join(' ').toLowerCase();
-  const tags = TOPIC_WORDS.filter(([k]) => topics.includes(k)).map(([, l]) => l);
-  return tags.length ? h('div', { class: 'topics', 'aria-label': 'Things to write about' }, tags.map((t) => h('span', {}, t))) : null;
-}
-/** Your match, still veiled. */
-function veil(match, { compact = false } = {}) {
-  if (compact) {
-    return h('section', { class: 'veil', 'aria-label': 'Your match, still veiled' }, seal(),
-      h('p', { class: 'who' }, 'Someone whose values meet yours'), themeChips(match));
-  }
-  return h('section', { class: 'center', 'aria-label': 'Your match, still veiled' },
-    heart(HEART_FILL[match.stage] ?? .32, 'An introduction — your heart begins to fill'), themeChips(match), topicTags(match));
+// ---------- home ----------
+
+const DAILY = [
+  'What makes you feel truly loved?', 'What does a peaceful home feel like to you?', 'Which promise matters most to you?',
+  'When do you feel most like yourself?', 'What did love look like in the home you grew up in?', 'What are you hoping to give a partner?',
+  'What small kindness meant the most to you this week?',
+];
+const dailyPrompt = () => DAILY[Math.floor(Date.now() / 86_400_000) % DAILY.length];
+function greeting() {
+  const hr = new Date().getHours();
+  return hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-async function journeyPage() {
-  const me = await api('GET', '/v1/me');
-  let profile = null;
-  try { profile = await api('GET', '/v1/me/profile'); } catch (e) { if (e.status !== 404) throw e; }
-  if (!profile) return onboardingPage();
+async function homePage({ me, profile, match }) {
+  const status = await api('GET', '/v1/me/matching/status');
+  const verifying = me.status === 'pending_verification';
+  const eyebrow = match ? `✦ ${STAGE_TITLE[match.stage] ?? 'Your connection'}`
+    : verifying ? 'Verifying your identity' : status.paused ? 'Matchmaking paused' : '● Matchmaking active';
+  show(
+    h('h1', {}, `${greeting()}, `, h('span', { class: 'accent' }, `${profile.firstName}.`)),
+    h('p', {}, 'Beautiful things are ahead.'),
+    h('section', { class: `hero${match ? ' found' : ''}`, 'aria-label': 'Your matchmaking' },
+      h('span', { class: 'eyebrow' }, eyebrow),
+      h('h2', {}, match ? 'Someone worth knowing.' : 'Good things take intention.'),
+      h('p', {}, match ? 'Your next chapter is waiting.'
+        : verifying ? 'We are checking your identity. This keeps everyone safe and usually takes a day.'
+          : 'One meaningful connection at a time.'),
+      heart(Boolean(match)),
+      h('a', { href: '#/connect' }, match ? 'Continue your story →' : 'View match status →')),
+    havenLink(),
+    h('h2', {}, 'Your daily discovery'),
+    h('a', { class: 'daily', href: '#/reflection' }, h('span', { class: 'eyebrow' }, 'A moment for you · 2 min'), h('h2', {}, dailyPrompt()), h('small', {}, 'Discover yourself →')),
+    h('h2', {}, 'Explore your world'),
+    h('div', { class: 'scroll' }, exploreTiles()),
+    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'));
+}
 
-  if (me.status === 'pending_verification') {
-    return show(h('h1', {}, `Welcome, ${profile.firstName}`),
-      h('p', { class: 'lede' }, 'We are checking your identity. This keeps everyone on Unveiled safe, and usually takes a day.'),
-      h('div', { class: 'quiet' }, 'While you wait, add a trusted contact in Safety. They are only told where and when your dates are.'));
-  }
+// ---------- connect: your current connection ----------
+
+async function connectPage(c) {
+  const { me, match } = c;
   if (me.status === 'paused') {
     return show(h('h1', {}, 'Your introductions are paused'),
-      h('p', {}, 'We paused introductions because a question was left unanswered. Resume whenever you are ready.'),
-      h('div', { class: 'actions' }, h('button', { onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Introductions resumed.' }) }, 'Resume introductions')));
+      h('p', {}, 'A question was left unanswered, so we paused new introductions. Resume whenever you are ready.'),
+      h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Introductions resumed.' }) }, 'Resume introductions'));
   }
-
-  const { match } = await api('GET', '/v1/me/match');
-  if (!match) return waitingPage(profile);
-  const stagePage = STAGE_PAGES[match.stage];
-  show(journeyBar(match.stage), ...(await stagePage(match)), leaveControls(match));
+  if (!match) return waitingPage(c);
+  const nodes = await STAGE_PAGES[match.stage](match, c);
+  if (nodes.moment) return show(...nodes); // a sealed envelope: nothing else on screen until it is opened
+  const shared = match.stage === 'offered' ? null : await partnerShared();
+  show(...nodes, shared, match.letters?.length && match.stage !== 'love_letters' ? lettersHistory(match) : null, leaveLink(match));
 }
 
-async function waitingPage(profile) {
-  const fb = (await api('GET', '/v1/me/feedback')).feedback;
-  moment();
+async function waitingPage({ me, profile }) {
+  const [status, fb] = await Promise.all([api('GET', '/v1/me/matching/status'), api('GET', '/v1/me/feedback')]);
+  const verifying = me.status === 'pending_verification';
   show(
-    h('div', { class: 'center' },
-      h('h1', {}, `We are looking for your introduction, ${profile.firstName}`),
-      heart(0),
-      h('p', { class: 'heart-caption' }, 'Your heart fills when you are matched.'),
-      h('div', { class: 'status-row', role: 'list', 'aria-label': 'Your matchmaking status' },
-        h('span', { class: 'status-pill ok', role: 'listitem' }, 'Matchmaking on'),
-        h('span', { class: 'status-pill ok', role: 'listitem' }, 'Profile complete'),
-        h('span', { class: 'status-pill', role: 'listitem' }, profile.city)),
-      h('p', { class: 'muted' }, 'We only introduce people who suit each other. Good things take a little time.')),
-    fb.length ? h('section', { class: 'panel' }, h('h2', {}, 'Feedback you have received'),
-      fb.map((f) => h('div', { class: 'quiet' }, h('p', {}, f.message), f.note ? h('p', { class: 'letter' }, f.note) : null))) : null,
-    h('p', { class: 'center' }, h('a', { href: '#/past' }, 'Past connections and second chances')),
-  );
+    bigHeart(false),
+    h('h1', { class: 'center' }, verifying ? `Welcome, ${profile.firstName}` : 'Something worth waiting for.'),
+    h('p', { class: 'center' }, verifying ? 'We are checking your identity. This keeps everyone on Unveiled safe, and usually takes a day.'
+      : 'One intentional introduction at a time. No profiles to browse.'),
+    h('div', { class: 'chips' },
+      h('span', { class: `pill${status.paused ? '' : ' ok'}` }, status.paused ? 'Matchmaking paused' : 'Matchmaking on'),
+      h('span', { class: 'pill ok' }, 'Profile complete'), h('span', { class: 'pill' }, profile.city)),
+    status.pausedByYou || status.coolingOffUntil
+      ? h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Matchmaking resumed.' }) }, 'Resume matchmaking')
+      : h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/pause'), { message: 'Matchmaking paused. Resume any time.' }) }, 'Pause matchmaking'),
+    link('#/rooms', 'Discover yourself while you wait'),
+    fb.feedback.length ? h('section', {}, h('h2', {}, 'Kind words from a past introduction'),
+      fb.feedback.map((f) => card(h('p', {}, f.message), f.note ? h('p', { class: 'letter' }, f.note) : null))) : null,
+    havenLink());
 }
 
-const respondBy = (m) => (m.respondBy ? h('p', { class: 'muted' }, `Please respond by ${when(m.respondBy)}.`) : null);
+const respondBy = (m) => (m.respondBy ? h('p', { class: 'muted center' }, `Please respond by ${when(m.respondBy)}.`) : null);
+const THEMES = [['values', 'Core values'], ['futur', 'Your future'], ['communicat', 'Communication'], ['lifestyle', 'Lifestyle']];
+const TOPICS = [['faith', 'Faith'], ['family', 'Family'], ['purpose', 'Purpose'], ['disagreement', 'Love & conflict'], ['money', 'Money']];
+function whyMatched(m) {
+  const themes = (m.introduction?.themes ?? []).join(' ').toLowerCase();
+  const topics = (m.introduction?.suggestedTopics ?? []).join(' ').toLowerCase();
+  const t = THEMES.filter(([k]) => themes.includes(k)).map(([, l]) => l);
+  const s = TOPICS.filter(([k]) => topics.includes(k)).map(([, l]) => l);
+  return [
+    t.length ? card(h('b', {}, 'Why we introduced you'), h('div', { class: 'chips' }, t.map((x) => h('span', { class: 'pill' }, x)))) : null,
+    s.length ? card(h('b', {}, 'Things to write about'), h('div', { class: 'chips' }, s.map((x) => h('span', { class: 'pill rose' }, x)))) : null,
+  ];
+}
 
-function decisionBlock(match, question, yesLabel, noLabel) {
-  const d = match.decision;
+async function partnerShared() {
+  try {
+    const d = await api('GET', '/v1/me/match/discovery');
+    if (!d.available || !d.shared.length) return null;
+    return h('section', {}, h('h2', {}, 'What they chose to share'),
+      d.shared.map((x) => card(h('span', { class: 'eyebrow' }, x.room), h('p', {}, x.question), h('b', {}, x.answer))));
+  } catch { return null; }
+}
+
+function decisionBlock(m, { title, sub, yes, no }) {
+  const d = m.decision;
   if (d?.own) {
-    return [h('div', { class: 'panel center' }, h('p', {}, `You said ${d.own === 'yes' ? 'yes.' : 'no.'}`),
-      h('p', { class: 'muted' }, d.own === 'yes' ? 'Your match can see you are interested.' : 'Thank you for being honest.'))];
+    return [bigHeart(d.own === 'yes'), h('h1', { class: 'center' }, d.own === 'yes' ? 'One beautiful possibility.' : 'Thank you for being honest.'),
+      h('p', { class: 'center' }, d.own === 'yes' ? 'You said yes. Your match is making their own choice.' : 'You said no. We will close this connection kindly.')];
   }
-  const interest = d?.otherInterested
-    ? h('div', { class: 'interest', role: 'status' }, ICONS.journey(), 'Your match would like to meet you. No pressure — only what feels right.')
-    : null;
-  return [interest, h('section', { class: 'center' }, h('h2', {}, question),
-    h('div', { class: 'big-choice' },
-      h('button', { onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yesLabel),
-      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { message: 'Saved.' }) }, noLabel)),
-    respondBy(match))];
+  return [bigHeart(), h('h1', { class: 'center' }, title), h('p', { class: 'center' }, sub),
+    d?.otherInterested ? card(h('b', {}, '♥ Your match would like to meet you.'), h('p', {}, 'No pressure — only what feels right for you.')) : null,
+    h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
+    h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { message: 'Saved.' }) }, no),
+    respondBy(m)];
+}
+
+const SUGGESTED = ['What does a meaningful relationship look like to you?', 'What value would you never compromise on?', 'What future would you like to build together?'];
+
+function lettersHistory(m) {
+  return h('details', {}, h('summary', {}, 'Your love letters'), h('ol', { class: 'plain-list' }, m.letters.map((l) => letterCard(l))));
+}
+function letterCard(l) {
+  return h('li', { class: 'letter' },
+    h('span', { class: 'from' }, l.from === 'you' ? `Your question ${l.number}` : `Their question ${l.number}`), l.question,
+    l.answer ? h('div', { class: 'answer' }, h('span', { class: 'from' }, l.from === 'you' ? 'Their answer' : 'Your answer'), l.answer)
+      : h('div', { class: 'answer waiting' }, l.from === 'you' ? 'Sealed and on its way…' : 'Waiting for your answer.'));
 }
 
 const STAGE_PAGES = {
   async offered(m) {
-    moment();
-    return [h('div', { class: 'center' }, h('h1', {}, 'You have an introduction'), h('p', { class: 'lede' }, 'Someone whose values meet yours.')),
-      veil(m), ...decisionBlock(m, 'Write to each other?', 'Yes, start writing', 'Not for me')];
+    if (m.decision?.own) return decisionBlock(m, {});
+    return [h('span', { class: 'eyebrow center' }, 'A new connection'), bigHeart(), h('h1', { class: 'center' }, 'Someone worth knowing.'),
+      h('p', { class: 'center' }, 'Their name and photos stay private until after your first date.'),
+      ...whyMatched(m),
+      h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, 'Accept introduction'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { message: 'Saved.' }) }, 'Not this time'),
+      respondBy(m)];
   },
 
   async love_letters(m) {
     const mine = m.letters.filter((l) => l.from === 'you');
     const theirs = m.letters.filter((l) => l.from === 'them');
     const owed = theirs.find((l) => !l.answer);
-    const waitingForAnswer = mine.find((l) => !l.answer);
-    const canAsk = mine.length < 3 && !waitingForAnswer;
-    const done = mine.length === 3 && theirs.length === 3 && !owed && !waitingForAnswer;
-    return [
-      h('div', { class: 'center' }, envelopeHero(), h('h1', {}, 'Love letters'),
-        h('p', { class: 'muted' }, 'Three questions each, one at a time.')),
-      h('div', { class: 'dots', role: 'group', 'aria-label': `You have asked ${mine.length} of 3; they have asked ${theirs.length} of 3` },
-        h('div', {}, h('span', {}, [0, 1, 2].map((i) => h('i', { class: i < mine.length ? 'on' : '' }))), 'You'),
-        h('div', {}, h('span', {}, [0, 1, 2].map((i) => h('i', { class: i < theirs.length ? 'on' : '' }))), 'Them')),
-      h('ol', { class: 'letters', 'aria-label': 'Your letters' }, m.letters.map((l) =>
-        h('li', { class: `letter ${l.from === 'you' ? 'mine' : ''}` },
-          h('span', { class: 'from' }, l.from === 'you' ? `Your question ${l.number}` : `Their question ${l.number}`), l.question,
-          l.answer ? h('div', { class: 'answer' }, h('span', { class: 'from' }, l.from === 'you' ? 'Their answer' : 'Your answer'), l.answer)
-            : h('div', { class: 'answer muted' }, l.from === 'you' ? 'Sealed and on its way — waiting for their answer.' : 'Waiting for your answer.')))),
-      owed ? h('form', { class: 'panel', onsubmit: act((ev) => api('POST', '/v1/me/match/answers', { answer: formData(ev.target).answer }), { message: 'Your answer is sealed and sent.' }) },
-        h('label', { for: 'ans' }, 'Your answer to their question'),
-        h('textarea', { id: 'ans', name: 'answer', required: true, maxlength: 1500 }),
-        h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Send answer'))) : null,
-      canAsk ? h('form', { class: 'panel', onsubmit: act((ev) => api('POST', '/v1/me/match/questions', { question: formData(ev.target).question }), { message: 'Your question is sealed and sent.' }) },
-        h('label', { for: 'q' }, `Your question ${mine.length + 1} of 3`),
-        h('textarea', { id: 'q', name: 'question', required: true, maxlength: 500 }),
-        h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Send question'))) : null,
-      done ? h('p', { class: 'quiet' }, 'All six letters are answered. You will be asked whether you would like to meet.') : null,
-      respondBy(m),
-    ];
+    const waiting = mine.find((l) => !l.answer);
+    // A sealed envelope for each new letter: an answer to your question, or a new question for you.
+    const arrivals = mine.filter((l) => l.answer).length + theirs.length;
+    const seenKey = `seen:${m.introduction?.themes?.join('|') ?? ''}:${m.letters[0]?.question ?? ''}`;
+    const seen = Number(store.get(seenKey) ?? 0);
+    if (arrivals > seen) {
+      return Object.assign([h('h1', { class: 'center' }, 'They wrote back.'),
+        h('button', { class: 'envelope', 'aria-label': 'Open letter', onclick: () => { store.set(seenKey, String(arrivals)); render(); } }, h('span', { class: 'seal', 'aria-hidden': 'true' }, '♡')),
+        h('p', { class: 'center' }, 'Tap to open your letter.')], { moment: true });
+    }
+    const round = Math.min(3, Math.max(mine.length, theirs.length) + (waiting || owed ? 0 : 1));
+    const out = [h('span', { class: 'eyebrow' }, `Love letters · ${Math.min(round, 3)} of 3`), progress(Math.min(mine.filter((l) => l.answer).length, theirs.filter((l) => l.answer).length))];
+    if (owed) {
+      out.push(h('h1', {}, 'Now it’s your turn.'), h('div', { class: 'letter' }, h('span', { class: 'from' }, `Their question ${owed.number}`), owed.question),
+        h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/match/answers', { answer: formData(ev.target).answer }); clearDraft('answer'); }, { message: 'Your answer is sealed and sent.' }) },
+          h('label', { for: 'ans' }, 'Your answer'),
+          draftArea('answer', { id: 'ans', name: 'answer', required: true, maxlength: 1500, placeholder: 'Write your answer…' }),
+          h('button', { type: 'submit', class: 'primary' }, 'Seal and send my answer')));
+    } else if (mine.length < 3 && !waiting) {
+      const n = mine.length;
+      const area = draftArea('question', { id: 'q', name: 'question', required: true, maxlength: 500, placeholder: 'Write your question…' });
+      out.push(h('h1', {}, 'Ask from the heart.'),
+        card(h('p', {}, SUGGESTED[n]), h('button', { type: 'button', class: 'inline', onclick: () => { area.value = SUGGESTED[n]; store.set('draft:question', SUGGESTED[n]); area.focus(); } }, 'Use this question')),
+        h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/match/questions', { question: formData(ev.target).question }); clearDraft('question'); }, { message: 'Your question is sealed and sent.' }) },
+          h('label', { for: 'q' }, `Your question ${n + 1} of 3`), area,
+          h('button', { type: 'submit', class: 'primary' }, 'Seal and send ✉')));
+    } else if (waiting) {
+      out.push(bigHeart(false), h('h1', { class: 'center' }, 'Your letter is on its way.'), h('p', { class: 'center' }, 'We will let you know when they write back.'));
+    } else {
+      out.push(bigHeart(), h('h1', { class: 'center' }, 'Three questions. Two hearts.'), h('p', { class: 'center' }, 'All six letters are answered. Next, you will each decide whether to meet.'));
+    }
+    if (m.letters.length) out.push(h('h2', {}, 'Your letters'), h('ol', { class: 'plain-list', 'aria-label': 'Your letters' }, m.letters.map(letterCard)));
+    out.push(respondBy(m));
+    return out;
   },
 
   async first_date_decision(m) {
-    moment();
-    return [h('div', { class: 'center' }, h('h1', {}, 'Would you like to meet?')), veil(m),
-      ...decisionBlock(m, 'Meet for a first date?', 'Yes, I would like to meet', 'No, thank you')];
+    return decisionBlock(m, { title: 'Shall we meet?', sub: 'Would you like to meet in person? Decide freely.', yes: 'Yes, I would love to', no: 'Not this time' });
   },
 
   async date_scheduling(m) {
     const d = m.date;
-    const out = [h('h1', {}, 'Planning your date'), veil(m, { compact: true })];
+    const out = [h('span', { class: 'eyebrow' }, 'The blind date')];
     if (!d.availabilityShared) {
-      out.push(h('form', { class: 'panel', onsubmit: act(async (ev) => {
-        const f = formData(ev.target);
-        const windows = [1, 2, 3].filter((i) => f[`start${i}`] && f[`end${i}`])
-          .map((i) => ({ start: new Date(f[`start${i}`]).toISOString(), end: new Date(f[`end${i}`]).toISOString() }));
-        await api('POST', '/v1/me/match/availability', { windows, budget: f.budget, generalArea: f.area, preferredActivity: f.activity, accessibilityNeeds: f.access || undefined, dietaryNeeds: f.diet || undefined });
-      }, { message: 'Thank you. EverVow will find a time that suits you both.' }) },
-        h('h2', {}, 'When are you free?'),
-        h('p', { class: 'muted' }, 'EverVow arranges a public place and time. Your match does not see your availability.'),
-        [1, 2, 3].map((i) => h('div', { class: 'row' },
-          h('div', {}, h('label', { for: `s${i}` }, `From${i > 1 ? ' (optional)' : ''}`), h('input', { id: `s${i}`, name: `start${i}`, type: 'datetime-local', required: i === 1 })),
-          h('div', {}, h('label', { for: `e${i}` }, 'Until'), h('input', { id: `e${i}`, name: `end${i}`, type: 'datetime-local', required: i === 1 })))),
-        h('label', { for: 'b' }, 'Budget'),
-        h('select', { id: 'b', name: 'budget' }, h('option', { value: 'low' }, 'Simple — coffee or a walk'), h('option', { value: 'medium', selected: true }, 'Moderate — lunch or dinner'), h('option', { value: 'high' }, 'Special occasion')),
-        h('label', { for: 'ar' }, 'General area', h('span', { class: 'hint' }, 'A neighbourhood, not your address.')),
-        h('input', { id: 'ar', name: 'area', type: 'text', required: true, maxlength: 80 }),
-        h('label', { for: 'pa' }, 'What would you enjoy?'),
-        h('select', { id: 'pa', name: 'activity' },
-          [['open', 'Happy with anything'], ['coffee', 'Coffee and conversation'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['picnic', 'A picnic'], ['museum', 'A museum or gallery']]
-            .map(([v, l]) => h('option', { value: v }, l))),
-        h('label', { for: 'acc' }, 'Accessibility needs (optional)', h('span', { class: 'hint' }, 'Shared only with the EverVow scheduler.')),
-        h('input', { id: 'acc', name: 'access', type: 'text', maxlength: 300 }),
-        h('label', { for: 'diet' }, 'Dietary requirements (optional)'),
-        h('input', { id: 'diet', name: 'diet', type: 'text', maxlength: 300 }),
-        h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Share my availability'))));
+      let activity = 'open';
+      const ACTS = [['coffee', 'Coffee & conversation'], ['dinner', 'Dinner for two'], ['picnic', 'Daytime picnic'], ['museum', 'Art gallery visit'], ['lunch', 'Lunch'], ['open', 'Happy with anything']];
+      const opts = ACTS.map(([v, l]) => h('button', { type: 'button', class: 'option', 'aria-pressed': String(v === activity), onclick: (e) => {
+        activity = v; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
+      } }, l));
+      out.push(h('h1', {}, 'Make time for love.'),
+        h('p', {}, 'EverVow arranges a public place and time. Your match never sees your availability.'),
+        h('form', { onsubmit: act(async (ev) => {
+          const f = formData(ev.target);
+          const windows = [1, 2, 3].filter((i) => f[`start${i}`] && f[`end${i}`])
+            .map((i) => ({ start: new Date(f[`start${i}`]).toISOString(), end: new Date(f[`end${i}`]).toISOString() }));
+          await api('POST', '/v1/me/match/availability', { windows, budget: f.budget, generalArea: f.area, preferredActivity: activity, accessibilityNeeds: f.access || undefined, dietaryNeeds: f.diet || undefined });
+        }, { message: 'Thank you. EverVow will find a time that suits you both.' }) },
+          h('h2', {}, 'What would you enjoy?'), h('div', { role: 'group', 'aria-label': 'Activity' }, opts),
+          h('h2', {}, 'When are you free?'),
+          [1, 2, 3].map((i) => h('div', { class: 'row' },
+            h('div', {}, h('label', { for: `s${i}` }, `From${i > 1 ? ' (optional)' : ''}`), h('input', { id: `s${i}`, name: `start${i}`, type: 'datetime-local', required: i === 1 })),
+            h('div', {}, h('label', { for: `e${i}` }, 'Until'), h('input', { id: `e${i}`, name: `end${i}`, type: 'datetime-local', required: i === 1 })))),
+          h('label', { for: 'b' }, 'Budget'),
+          h('select', { id: 'b', name: 'budget' }, h('option', { value: 'low' }, 'Budget-friendly'), h('option', { value: 'medium', selected: true }, 'Moderate'), h('option', { value: 'high' }, 'Special occasion')),
+          h('label', { for: 'ar' }, 'General area', h('span', { class: 'hint' }, 'A neighbourhood, not your address.')),
+          h('input', { id: 'ar', name: 'area', type: 'text', required: true, maxlength: 80 }),
+          h('label', { for: 'acc' }, 'Accessibility needs (optional)', h('span', { class: 'hint' }, 'Shared only with the EverVow scheduler.')),
+          h('input', { id: 'acc', name: 'access', type: 'text', maxlength: 300 }),
+          h('label', { for: 'diet' }, 'Dietary requirements (optional)'),
+          h('input', { id: 'diet', name: 'diet', type: 'text', maxlength: 300 }),
+          h('button', { type: 'submit', class: 'primary' }, 'Share my availability')));
     } else if (!d.plan || d.plan.status !== 'proposed') {
-      out.push(h('p', { class: 'quiet' }, 'Thank you. EverVow is arranging a time and place that suit you both.'));
-    } else if (d.yourResponse === 'confirm') {
-      out.push(planFacts(d.plan), h('p', { class: 'quiet' }, 'You have confirmed. Waiting for your match to confirm too.'));
+      out.push(bigHeart(false), h('h1', { class: 'center' }, 'Something special is being planned.'), h('p', { class: 'center' }, 'EverVow is arranging a public place and time that suit you both.'));
     } else {
-      out.push(planFacts(d.plan), h('div', { class: 'actions' },
-        h('button', { onclick: act(() => api('POST', '/v1/me/match/date-response', { response: 'confirm' }), { message: 'Confirmed.' }) }, 'Confirm this date'),
-        h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/date-response', { response: 'cannot_attend' }), { message: 'EverVow will suggest another time.' }) }, 'I cannot make this')));
+      out.push(h('h1', {}, 'Your date is ready to confirm.'), planCard(d.plan));
+      if (d.yourResponse === 'confirm') out.push(h('p', { class: 'center' }, 'You have confirmed. Waiting for your match to confirm too.'));
+      else out.push(
+        h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/date-response', { response: 'confirm' }), { message: 'Confirmed.' }) }, 'Confirm this date'),
+        h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/date-response', { response: 'cannot_attend' }), { message: 'EverVow will suggest another time.' }) }, 'I cannot make this'));
     }
     out.push(respondBy(m));
     return out;
   },
 
   async date_scheduled(m) {
-    moment();
     const d = m.date;
-    const p = d.plan;
-    const start = new Date(p.startsAt);
     return [
-      h('div', { class: 'center' }, h('h1', {}, 'Your date is confirmed')),
-      h('section', { class: 'ticket', 'aria-label': 'Your date' },
-        h('div', { class: 'top' },
-          h('div', { class: 'day' }, start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })),
-          h('div', { class: 'time' }, `${start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} – ${new Date(p.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`),
-          h('div', { class: 'place' }, `${p.activity[0].toUpperCase() + p.activity.slice(1)} at ${p.venue}`),
-          h('div', { class: 'addr' }, p.address)),
-        h('div', { class: 'stub' }, h('span', {}, 'Ask for'), h('strong', {}, p.bookingName))),
-      h('section', { class: 'panel words' },
-        h('h2', {}, 'Your meeting words'),
-        h('p', { class: 'muted' }, 'Say them to each other when you meet.'),
-        h('p', { class: 'code', 'aria-label': `Your words: ${d.yourMeetingCode}` }, titleCase(d.yourMeetingCode)),
-        d.meetingCodes.youConfirmedTheirs
-          ? h('p', { class: 'status-pill ok' }, 'You heard their words')
+      h('span', { class: 'eyebrow' }, 'Your date is confirmed'), h('h1', {}, 'Your first date awaits.'), planCard(d.plan),
+      card(h('h2', { class: 'center' }, 'Your meeting words'), h('p', { class: 'center' }, 'Say them to each other when you meet.'),
+        h('p', { class: 'words', 'aria-label': `Your words: ${d.yourMeetingCode}` }, titleCase(d.yourMeetingCode)),
+        d.meetingCodes.youConfirmedTheirs ? h('p', { class: 'center' }, h('span', { class: 'pill ok' }, 'You heard their words'))
           : h('form', { onsubmit: act(async (ev) => {
             const r = await api('POST', '/v1/me/match/meeting-code', { code: formData(ev.target).code });
             toast(r.confirmed ? 'Their words match. Enjoy your evening.' : r.message);
           }) },
             h('label', { for: 'mc' }, 'Their words'),
-            h('input', { id: 'mc', name: 'code', type: 'text', required: true, maxlength: 30, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'e.g. golden lantern' }),
-            h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Check their words'))),
-        d.meetingCodes.theyConfirmedYours ? h('p', { class: 'status-pill ok' }, 'They heard your words') : null),
-      h('div', { class: 'checkins', role: 'group', 'aria-label': 'Check in with EverVow' },
-        h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'arrived' }), { message: 'Arrival noted.' }) }, ICONS.pin(), 'I have arrived'),
-        h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'mid_date_ok' }), { message: 'Thanks for checking in.' }) }, ICONS.smile(), 'All is well'),
-        h('button', { class: 'safe', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'safe' }), { message: 'Glad you are safe.' }) }, ICONS.home(), 'Home safe')),
-      h('button', { class: 'alarm sos', onclick: act(async () => {
+            h('input', { id: 'mc', name: 'code', type: 'text', required: true, maxlength: 30, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }),
+            h('button', { type: 'submit', class: 'primary' }, 'Check their words')),
+        d.meetingCodes.theyConfirmedYours ? h('p', { class: 'center' }, h('span', { class: 'pill ok' }, 'They heard your words')) : null),
+      card(h('span', { class: 'eyebrow' }, 'A question for two'), h('h2', { id: 'q42' }, DATE_PROMPTS[0]),
+        h('button', { type: 'button', class: 'inline', onclick: (e) => { const el = document.getElementById('q42'); el.textContent = DATE_PROMPTS[(DATE_PROMPTS.indexOf(el.textContent) + 1) % DATE_PROMPTS.length]; e.currentTarget.blur(); } }, 'Another question')),
+      h('h2', {}, 'Check in privately'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'arrived' }), { message: 'Arrival noted.' }) }, 'I arrived safely'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'mid_date_ok' }), { message: 'Thanks for checking in.' }) }, 'All is well'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/check-in', { kind: 'safe' }), { message: 'Glad you are home safe.' }) }, 'I am home safe'),
+      h('button', { class: 'primary alarm', onclick: act(async () => {
         const r = await api('POST', '/v1/me/match/check-in', { kind: 'emergency' });
         alertBox(r.guidance);
-      }, { then: async () => {} /* keep the emergency guidance on screen; do not re-render */ }) }, 'I need help now'),
+      }, { then: async () => {} }) }, 'I need help now'),
       h('div', { id: 'guidance', role: 'alert' }, ...guidanceNodes()),
       h('p', { class: 'muted center' }, 'Not confirmed safe within an hour of the end? We will check on you.'),
-      h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: act(() => api('POST', '/v1/me/match/date-cancel'), { message: 'Date cancelled. EverVow will suggest another time.' }) }, 'Cancel and reschedule')),
+      h('button', { class: 'ghost', onclick: act(() => api('POST', '/v1/me/match/date-cancel'), { message: 'Date cancelled. EverVow will suggest another time.' }) }, 'Cancel and reschedule'),
     ];
   },
 
   async post_date_decision(m) {
-    moment();
-    return [h('div', { class: 'center' }, h('h1', {}, 'How did it go?'), heart(HEART_FILL.post_date_decision, 'Almost full'),
-      h('p', { class: 'lede' }, 'Answer alone, in your own time. Two yeses lift the veil.')),
-      ...decisionBlock(m, 'See each other again?', 'Yes, I would like that', 'No, thank you')];
+    if (!m.decision?.own) {
+      const reflected = store.get(`reflected:${m.letters?.[0]?.question ?? ""}:${m.introduction?.themes?.join("|") ?? ""}`);
+      if (!reflected) return dateReflection(m);
+    }
+    return decisionBlock(m, { title: 'Would you meet them again?', sub: 'Answer alone, in your own time. Only a mutual yes unveils you to each other.', yes: 'Yes, I would', no: 'No, not this time' });
   },
 
   async unveiled(m) {
-    moment();
     const p = await api('GET', '/v1/me/match/profile');
-    return [h('div', { class: 'center' }, h('h1', {}, 'You are unveiled'), heart(1, 'Your heart is full'), shower(), h('p', { class: 'promise' }, 'Love, beyond the obvious.')),
-      h('section', { class: 'reveal', 'aria-label': `${p.firstName}'s profile` },
-        h('div', { class: 'monogram', 'aria-hidden': 'true' }, p.firstName[0]),
-        h('p', { class: 'name' }, `${p.firstName}, ${p.age}`),
-        h('div', { class: 'topics' }, h('span', {}, p.city), h('span', {}, p.intent === 'marriage' ? 'Marriage' : 'Long-term'),
-          ...Object.entries(p.attributes).map(([k, v]) => h('span', {}, k === 'wants_children'
-            ? ({ yes: 'Wants children', no: 'No children', open: 'Open to children' }[v] ?? titleCase(v)) : titleCase(v)))),
-        p.about ? h('p', { class: 'about' }, `“${p.about}”`) : null),
-      h('p', { class: 'muted center' }, 'Share contact details only if you both want to.'),
-      h('div', { class: 'big-choice' }, h('button', { onclick: act(() => api('POST', '/v1/me/match/relationship-mode'), { message: 'Saved. If they choose it too, introductions pause for you both.' }) }, 'Pause introductions and see where this goes'))];
+    return [bigHeart(), h('h1', { class: 'center' }, 'They chose you too.'), h('p', { class: 'center' }, 'Two independent decisions. One beautiful mutual yes.'),
+      partnerProfile(p),
+      link('#/messages', 'Send a message', 'primary rose'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/relationship-mode'), { message: 'Saved. If they choose it too, introductions pause for you both.' }) }, 'Pause introductions and see where this goes')];
   },
 
-  async relationship(m) {
-    const [prompts, ms] = await Promise.all([api('GET', '/v1/me/match/prompts'), api('GET', '/v1/me/milestones')]);
+  async relationship() {
+    const [p, prompts, ms] = await Promise.all([api('GET', '/v1/me/match/profile'), api('GET', '/v1/me/match/prompts'), api('GET', '/v1/me/milestones')]);
+    const KINDS = { exclusive: 'Our relationship', engaged: 'Our engagement', married: 'Our wedding', anniversary: 'An anniversary', other: 'A special moment' };
     return [
-      h('h1', {}, 'Together'), flourish(), await partnerCard(),
-      h('section', { class: 'panel' }, h('h2', {}, 'Something to talk about'), h('ul', {}, prompts.prompts.map((p) => h('li', {}, p)))),
-      h('section', { class: 'panel' }, h('h2', {}, 'Milestones'),
-        ms.milestones.length ? h('ul', {}, ms.milestones.map((x) => h('li', {},
-          `${x.kind[0].toUpperCase() + x.kind.slice(1)}, ${new Date(`${x.occurredOn}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}${x.note ? ` — ${x.note}` : ''} `,
-          x.confirmed ? h('span', { class: 'status-pill ok' }, 'Confirmed by you both')
-            : x.proposedByYou ? h('span', { class: 'status-pill' }, 'Waiting for your partner')
-              : h('button', { class: 'quiet', onclick: act(() => api('POST', `/v1/me/milestones/${x.id}/confirm`), { message: 'Milestone confirmed.' }) }, 'Confirm')))) : h('p', { class: 'muted' }, 'None yet. Your partner confirms each one.'),
-        h('form', { onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/milestones', { kind: f.kind, occurredOn: f.on, note: f.note || undefined }); }, { message: 'Added. Your partner will be asked to confirm.' }) },
-          h('div', { class: 'row' },
-            h('div', {}, h('label', { for: 'mk' }, 'Milestone'), h('select', { id: 'mk', name: 'kind' }, ['exclusive', 'engaged', 'married', 'anniversary', 'other'].map((k) => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))))),
-            h('div', {}, h('label', { for: 'mo' }, 'Date'), h('input', { id: 'mo', name: 'on', type: 'date', required: true }))),
-          h('label', { for: 'mn' }, 'Note (optional)'), h('input', { id: 'mn', name: 'note', type: 'text', maxlength: 500 }),
-          h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Add milestone')))),
-      h('section', { class: 'panel' }, h('h2', {}, 'EverVow Weddings and your story'),
-        h('p', {}, 'Nothing is shared unless you both agree, and either of you can change your mind at any time.'),
-        h('div', { class: 'actions' },
-          h('button', { class: 'secondary', onclick: act(async () => { const r = await api('PUT', '/v1/me/match/weddings', { consent: true }); toast(r.status === 'referred' ? 'EverVow Weddings will be in touch by email.' : 'Saved. We will share your details once your partner agrees too.'); }) }, 'Ask EverVow Weddings to contact us'),
-          h('button', { class: 'secondary', onclick: act(async () => { const r = await api('PUT', '/v1/me/match/story-consent', { consent: true }); toast(r.bothConsented ? 'Thank you for letting us share your story.' : 'Saved. We will only share it if your partner agrees too.'); }) }, 'Let EverVow share our story'),
-          h('button', { class: 'quiet', onclick: act(async () => { await api('PUT', '/v1/me/match/weddings', { consent: false }); await api('PUT', '/v1/me/match/story-consent', { consent: false }); }, { message: 'Your consent has been withdrawn.' }) }, 'Withdraw my consent'))),
+      h('span', { class: 'eyebrow' }, 'Relationship mode'), h('h1', {}, 'Growing together.'), partnerProfile(p),
+      link('#/messages', 'Messages', 'primary rose'),
+      h('h2', {}, 'Something to talk about'), prompts.prompts.map((x) => card(h('p', {}, x))),
+      h('h2', {}, 'Ever After'),
+      ms.milestones.length ? ms.milestones.map((x) => card(h('b', {}, KINDS[x.kind] ?? titleCase(x.kind)),
+        h('p', {}, new Date(`${x.occurredOn}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }), x.note ? ` · ${x.note}` : ''),
+        x.confirmed ? h('span', { class: 'pill ok' }, 'Confirmed by you both') : x.proposedByYou ? h('span', { class: 'pill' }, 'Waiting for your partner')
+          : h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/milestones/${x.id}/confirm`), { message: 'Milestone confirmed.' }) }, 'Confirm'))) : h('p', {}, 'Record a milestone. Your partner confirms each one.'),
+      h('form', { onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/milestones', { kind: f.kind, occurredOn: f.on, note: f.note || undefined }); }, { message: 'Added. Your partner will be asked to confirm.' }) },
+        h('div', { class: 'row' },
+          h('div', {}, h('label', { for: 'mk' }, 'Milestone'), h('select', { id: 'mk', name: 'kind' }, Object.entries(KINDS).map(([k, l]) => h('option', { value: k }, l)))),
+          h('div', {}, h('label', { for: 'mo' }, 'Date'), h('input', { id: 'mo', name: 'on', type: 'date', required: true }))),
+        h('label', { for: 'mn' }, 'Note (optional)'), h('input', { id: 'mn', name: 'note', type: 'text', maxlength: 500 }),
+        h('button', { type: 'submit', class: 'secondary' }, 'Add milestone')),
+      h('h2', {}, 'EverVow Weddings and your story'),
+      h('p', {}, 'Nothing is shared unless you both agree, and either of you can change your mind at any time.'),
+      h('button', { class: 'secondary', onclick: act(async () => { const r = await api('PUT', '/v1/me/match/weddings', { consent: true }); toast(r.status === 'referred' ? 'EverVow Weddings will be in touch by email.' : 'Saved. We will share your details once your partner agrees too.'); }) }, 'Ask EverVow Weddings to contact us'),
+      h('button', { class: 'secondary', onclick: act(async () => { const r = await api('PUT', '/v1/me/match/story-consent', { consent: true }); toast(r.bothConsented ? 'Thank you for letting us share your story.' : 'Saved. We will only share it if your partner agrees too.'); }) }, 'Let EverVow share our story'),
+      h('button', { class: 'ghost', onclick: act(async () => { await api('PUT', '/v1/me/match/weddings', { consent: false }); await api('PUT', '/v1/me/match/story-consent', { consent: false }); }, { message: 'Your consent has been withdrawn.' }) }, 'Withdraw my consent'),
+      h('p', { class: 'center' }, h('a', { href: 'https://evervowweddings.com/', target: '_blank', rel: 'noopener' }, 'Visit EverVow Weddings')),
     ];
   },
 };
 
-const titleCase = (t) => String(t).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const DATE_PROMPTS = ['What are you looking forward to this year?', 'What is one of your happiest memories?', 'What would your ideal Sunday look like?', 'Who has shaped you the most?'];
 
-function planFacts(p) {
-  return h('section', { class: 'panel' }, h('h2', {}, `${p.activity[0].toUpperCase() + p.activity.slice(1)} at ${p.venue}`),
+function planCard(p) {
+  return card(h('b', {}, `${titleCase(p.activity)} at ${p.venue}`),
     h('dl', { class: 'facts' },
       h('dt', {}, 'When'), h('dd', {}, `${when(p.startsAt)} – ${new Date(p.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`),
       h('dt', {}, 'Where'), h('dd', {}, p.address),
       h('dt', {}, 'Ask for'), h('dd', {}, p.bookingName)),
-    h('p', { class: 'muted' }, 'Arrange your own way there and back, and feel free to leave at any time.'));
+    h('p', { class: 'muted' }, 'Meet in public, arrange your own way there and back, and tell someone you trust. You can leave at any time.'));
 }
 
-// Emergency guidance survives any re-render of the date screen once the help button has been pressed.
-let emergencyGuidance = null;
-function guidanceNodes() {
-  return emergencyGuidance ? [h('p', { class: 'error' }, emergencyGuidance), h('p', {}, 'EverVow\'s safety team has been alerted.')] : [];
+function partnerProfile(p) {
+  const facts = [p.city, p.intent === 'marriage' ? 'Marriage' : 'Long-term',
+    ...Object.entries(p.attributes).map(([k, v]) => (k === 'wants_children' ? ({ yes: 'Wants children', no: 'No children', open: 'Open to children' }[v] ?? titleCase(v)) : titleCase(v)))];
+  return [h('section', { class: 'profile ruby', 'aria-label': `${p.firstName}'s profile` },
+    h('div', { class: 'avatar', 'aria-hidden': 'true' }, p.firstName[0]), h('h1', {}, `${p.firstName}, ${p.age}`), h('p', {}, facts.join(' · '))),
+  p.about ? card(h('b', {}, `About ${p.firstName}`), h('p', {}, p.about)) : null,
+  h('p', { class: 'muted center' }, p.note)];
 }
+
+async function dateReflection(m) {
+  let rating = null;
+  const RATINGS = ['Comfortable and connected', 'Pleasant, but unsure', 'No connection', 'Uncomfortable'];
+  const opts = RATINGS.map((r) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
+    rating = r; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
+  } }, r));
+  return [h('h1', {}, 'How did it feel?'), h('p', {}, 'Private to you. Nothing here is shared.'),
+    h('div', { role: 'group', 'aria-label': 'How the date felt' }, opts),
+    h('form', { onsubmit: act(async (ev) => {
+      const note = formData(ev.target).note?.trim();
+      if (rating || note) await api('POST', '/v1/me/writings', { kind: 'date_reflection', prompt: rating ?? undefined, body: [rating, note].filter(Boolean).join(' — ') });
+      store.set(`reflected:${m.letters?.[0]?.question ?? ""}:${m.introduction?.themes?.join("|") ?? ""}`, '1');
+    }) },
+      h('label', { for: 'note' }, 'Anything you want to remember (optional)'),
+      h('textarea', { id: 'note', name: 'note', maxlength: 2000 }),
+      h('button', { type: 'submit', class: 'primary' }, 'Continue to my decision')),
+    h('a', { class: 'ghost', href: '#/safety' }, 'Something felt wrong — report it')];
+}
+
+let emergencyGuidance = null;
+const guidanceNodes = () => (emergencyGuidance ? [h('p', { class: 'error' }, emergencyGuidance), h('p', {}, 'EverVow’s safety team has been alerted.')] : []);
 function alertBox(text) {
   emergencyGuidance = text;
   document.getElementById('guidance')?.replaceChildren(...guidanceNodes());
 }
 
-async function partnerCard() {
-  const p = await api('GET', '/v1/me/match/profile');
-  return h('section', { class: 'veil lifted', 'aria-label': `${p.firstName}'s profile` },
-    h('p', { class: 'who' }, `${p.firstName}, ${p.age}`),
-    h('dl', { class: 'facts' },
-      h('dt', {}, 'Lives in'), h('dd', {}, p.city),
-      h('dt', {}, 'Looking for'), h('dd', {}, p.intent === 'marriage' ? 'Marriage' : 'A long-term relationship'),
-      ...Object.entries(p.attributes).flatMap(([k, v]) => [h('dt', {}, k === 'faith' ? 'Faith' : k === 'wants_children' ? 'Wants children' : k), h('dd', {}, String(v)[0].toUpperCase() + String(v).slice(1))])),
-    p.about ? h('p', { class: 'letter' }, p.about) : null,
-    h('p', { class: 'muted' }, p.note));
+const leaveLink = (m) => h('p', { class: 'center' }, h('a', { class: 'inline', href: '#/leave' }, ['unveiled', 'relationship'].includes(m.stage) ? 'End or report this connection' : 'Leave or report this match'));
+
+async function leavePage({ match }) {
+  if (!match) return navigate('#/connect');
+  const unveiled = ['unveiled', 'relationship'].includes(match.stage);
+  show(back('#/connect'), h('h1', {}, 'Close with kindness.'),
+    h('p', {}, 'You can leave at any stage without giving a reason. Afterwards you can share a kind, optional reason — our team reviews it before it is passed on.'),
+    unveiled
+      ? h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/match/end'), { message: 'Your connection has ended.', go: '#/past' }) }, 'End this connection')
+      : h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/match/withdraw'), { message: 'You have left this match.', go: '#/past' }) }, 'Leave privately'),
+    h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/block'), { message: 'Blocked. You will never be matched again.', go: '#/' }) }, 'Block'),
+    link('#/safety', 'Report a safety concern', 'secondary'),
+    havenLink());
 }
 
-function leaveControls(match) {
-  const unveiled = ['unveiled', 'relationship'].includes(match.stage);
-  return h('details', { class: 'quiet' },
-    h('summary', {}, 'Leave or report this match'),
-    h('p', {}, 'You can leave at any stage without giving a reason.'),
-    h('div', { class: 'actions' },
-      unveiled
-        ? h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/end'), { message: 'Your connection has ended.' }) }, 'End this connection')
-        : h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/withdraw'), { message: 'You have left this match.' }) }, 'Leave this match'),
-      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/block'), { message: 'Blocked. You will never be matched again.' }) }, 'Block'),
-      h('a', { class: 'button', href: '#/safety' }, 'Report a concern')));
+async function messagesPage({ match }) {
+  if (!match || !['unveiled', 'relationship'].includes(match.stage)) {
+    return show(back('#/connect'), h('h1', {}, 'Messages open after the unveiling.'), h('p', {}, 'Until then, love letters keep things thoughtful and safe.'), link('#/connect', 'Return to your connection'));
+  }
+  const [{ messages }, p] = await Promise.all([api('GET', '/v1/me/match/messages'), api('GET', '/v1/me/match/profile')]);
+  show(back('#/connect'), h('h1', {}, `${p.firstName}.`),
+    messages.length ? h('div', { role: 'log', 'aria-label': 'Messages' }, messages.map((x) => h('div', { class: `bubble${x.from === 'you' ? ' mine' : ''}` }, x.body,
+      h('small', {}, when(x.sentAt))))) : h('p', {}, 'Say hello. Share contact details only if you both want to.'),
+    h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/match/messages', { body: formData(ev.target).body }); clearDraft('message'); }) },
+      h('label', { for: 'msg' }, 'Your message'),
+      draftArea('message', { id: 'msg', name: 'body', required: true, maxlength: 2000, placeholder: 'Write a message…' }),
+      h('button', { type: 'submit', class: 'primary rose' }, 'Send')));
+}
+
+// ---------- explore ----------
+
+async function explorePage() {
+  show(h('h1', {}, 'Discover. Reflect. Grow.'), h('p', {}, 'Get to know the person you bring to love.'),
+    h('div', { class: 'grid' }, exploreTiles()),
+    h('h2', {}, 'Care for yourself'), havenLink(),
+    line('◉', 'Conversation Room', 'Share your perspective', '#/poll'),
+    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'),
+    line('♡', 'Unveiled Stories', 'Real stories, with consent', '#/stories'));
+}
+
+let discoveryCache = null;
+async function discovery() { discoveryCache = await api('GET', '/v1/me/discovery'); return discoveryCache; }
+const answered = (d, key) => d.answers.find((a) => a.questionKey === key);
+
+async function roomsPage() {
+  const d = await discovery();
+  show(back('#/explore'), h('h1', {}, 'Discover yourself.'), h('p', {}, 'Eight areas of personal discovery. Skip anything. Change answers any time.'),
+    h('div', { class: 'grid' }, d.rooms.map((r, i) => {
+      const n = r.questions.filter((q) => answered(d, q.key)).length;
+      return tile(['✺', '♡', '◉', '✧', '❀', '♧', '∞', '◇'][i], r.name, `${n} of ${r.questions.length} explored`, `#/room/${r.id}`, i);
+    })),
+    link('#/report', 'View my report'));
+}
+
+const skipped = new Set();
+async function roomPage(_c, roomId, step) {
+  const d = discoveryCache ?? await discovery();
+  const room = d.rooms.find((r) => r.id === roomId);
+  if (!room) return navigate('#/rooms');
+  const idx = d.rooms.indexOf(room);
+  if (step === 'insight') {
+    const q = room.questions.find((x) => x.key === store.get('lastQ'));
+    const a = q && answered(d, q.key);
+    if (q && a) {
+      return show(h('span', { class: 'eyebrow' }, 'Your personal insight'), h('h1', {}, 'A little more about you.'),
+        card(h('b', {}, 'Your preference'), h('p', {}, q.choices[a.choice])), card(h('p', {}, q.insight)),
+        h('p', { class: 'muted' }, 'A self-reported preference, not a psychological assessment.'),
+        link(`#/room/${room.id}`, 'Continue discovery'));
+    }
+  }
+  const next = room.questions.find((q) => !answered(d, q.key) && !skipped.has(q.key));
+  if (!next) {
+    skipped.clear();
+    return show(back('#/rooms'), bigHeart(false), h('h1', { class: 'center' }, `${room.name}, explored.`),
+      h('p', { class: 'center' }, 'You can revisit or change your answers in your report.'), link('#/report', 'View my report'), link('#/rooms', 'Another room', 'secondary'));
+  }
+  const pos = room.questions.indexOf(next);
+  let choice = -1;
+  const opts = next.choices.map((c, i) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
+    choice = i; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); err.textContent = '';
+  } }, c));
+  const err = h('p', { class: 'error', role: 'alert' });
+  show(back('#/rooms'), h('span', { class: 'eyebrow' }, `${room.name} · ${pos + 1} of ${room.questions.length}`), progress(pos + 1, room.questions.length),
+    h('div', { class: `card tile c${idx}` }, h('h1', {}, next.text)),
+    h('div', { role: 'group', 'aria-label': 'Answers' }, opts),
+    h('button', { class: 'primary', onclick: (ev) => {
+      if (choice < 0) { err.textContent = 'Choose an answer or skip.'; return; }
+      return act(async () => {
+        await api('PUT', `/v1/me/discovery/answers/${next.key}`, { choice });
+        store.set('lastQ', next.key);
+        await discovery();
+      }, { go: `#/room/${room.id}/insight` })(ev);
+    } }, 'Discover my insight'),
+    err,
+    h('button', { class: 'secondary', onclick: () => { skipped.add(next.key); render(); } }, 'Skip for now'));
+}
+
+async function reportPage() {
+  const d = await discovery();
+  const total = d.answers.length;
+  show(back('#/explore'),
+    h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '❀'), h('h1', {}, 'Your relationship portrait.'),
+      h('p', {}, `${total} reflection${total === 1 ? '' : 's'} explored`)),
+    total ? d.rooms.map((r) => {
+      const mine = r.questions.filter((q) => answered(d, q.key));
+      return mine.length ? card(h('b', {}, r.name), mine.map((q) => h('p', {}, q.choices[answered(d, q.key).choice], ' ',
+        h('button', { class: 'inline', 'aria-label': `Remove your answer to: ${q.text}`, onclick: act(() => api('DELETE', `/v1/me/discovery/answers/${q.key}`), { message: 'Removed.' }) }, 'Remove')))) : null;
+    }) : h('p', {}, 'Nothing yet. Your portrait grows as you explore the Discovery Rooms.'),
+    h('p', { class: 'muted' }, 'This reflects your own preferences — not a measure of readiness or worth. It is never used to decide who you are matched with.'),
+    total ? link('#/sharing', 'Choose what to share') : link('#/rooms', 'Start discovering'));
+}
+
+async function sharingPage() {
+  const d = await discovery();
+  const qs = new Map(d.rooms.flatMap((r) => r.questions.map((q) => [q.key, { ...q, room: r.name }])));
+  const form = h('form', { onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    await api('PUT', '/v1/me/discovery/sharing', { shareWithMatch: f.get('consent') === 'on', shared: f.getAll('share') });
+  }, { message: 'Sharing choices saved.', go: '#/report' }) },
+    d.answers.length ? d.answers.map((a) => { const q = qs.get(a.questionKey); return q ? h('label', { class: 'option' },
+      h('input', { type: 'checkbox', name: 'share', value: a.questionKey, checked: a.shared }), h('span', {}, h('small', { class: 'muted' }, `${q.room} · `), q.choices[a.choice])) : null; })
+      : h('p', {}, 'Answer a few Discovery Room questions first.'),
+    h('label', { class: 'option' }, h('input', { type: 'checkbox', name: 'consent', checked: d.shareWithMatch }),
+      h('span', {}, 'I approve sharing the selected answers with a match once we have both accepted the introduction.')),
+    h('button', { type: 'submit', class: 'primary' }, 'Save sharing choices'));
+  show(back('#/report'), h('h1', {}, 'Share only what you choose.'),
+    h('p', {}, 'Nothing is shared by default. Haven entries and private writing are never included. Turn sharing off any time and it stops immediately.'), form);
+}
+
+async function reflectionPage() {
+  const prompt = dailyPrompt();
+  const { writings } = await api('GET', '/v1/me/writings');
+  const past = writings.filter((w) => w.kind === 'daily_reflection').slice(0, 5);
+  show(back('#/'), h('span', { class: 'eyebrow' }, 'Your daily discovery'), h('h1', {}, prompt),
+    h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/writings', { kind: 'daily_reflection', prompt, body: formData(ev.target).body }); clearDraft('daily'); }, { message: 'Saved privately.' }) },
+      draftArea('daily', { name: 'body', required: true, maxlength: 5000, placeholder: 'I feel loved when…', 'aria-label': 'Your reflection' }),
+      h('button', { type: 'submit', class: 'primary' }, 'Save private reflection')),
+    h('p', { class: 'muted' }, 'Only you can read this. It is never shared or used for matching.'),
+    past.length ? [h('h2', {}, 'Earlier reflections'), past.map((w) => writingCard(w))] : null);
+}
+function writingCard(w) {
+  return card(w.prompt ? h('span', { class: 'eyebrow' }, w.prompt) : null, h('p', {}, w.body),
+    h('button', { class: 'inline', onclick: act(() => api('DELETE', `/v1/me/writings/${w.id}`), { message: 'Deleted.' }) }, 'Delete'));
+}
+
+async function lettersPage() {
+  const { writings } = await api('GET', '/v1/me/writings');
+  show(back('#/explore'), h('h1', {}, 'To my future love.'),
+    h('div', { class: 'letter' }, 'Dear future partner,', h('br'), 'wherever you are…'),
+    h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/writings', { kind: 'future_letter', body: formData(ev.target).body }); clearDraft('future'); }, { message: 'Sealed and kept privately.' }) },
+      draftArea('future', { name: 'body', required: true, maxlength: 5000, placeholder: 'Write from your heart…', 'aria-label': 'Your letter' }),
+      h('button', { type: 'submit', class: 'primary' }, 'Seal my private letter')),
+    h('p', { class: 'muted' }, 'Kept privately for you. Never sent, never shared.'),
+    writings.filter((w) => w.kind === 'future_letter').map((w) => writingCard(w)));
+}
+
+const LAB = {
+  scenario: 'Your partner wants to save for a home, but you want to travel. What would you do?',
+  choices: ['Plan for both', 'Prioritise saving', 'Prioritise travel', 'Discuss what each goal means'],
+  guidance: 'Talk about why each goal matters to each of you, then build a shared plan that makes room for both.',
+};
+function labPage() {
+  const guide = h('div');
+  const opts = LAB.choices.map((c) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
+    opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
+    guide.replaceChildren(card(h('b', {}, 'A thought'), h('p', {}, LAB.guidance)));
+  } }, c));
+  show(back('#/explore'), h('span', { class: 'eyebrow' }, 'Relationship Lab'), h('h1', {}, 'Different dreams. One future.'),
+    card(h('p', {}, LAB.scenario)), h('div', { role: 'group', 'aria-label': 'Your answer' }, opts), guide,
+    h('p', { class: 'muted' }, 'There is no right answer, and nothing here is saved.'));
+}
+
+async function pollPage() {
+  const p = await api('GET', '/v1/me/polls/what_matters_most');
+  show(back('#/explore'), h('span', { class: 'eyebrow' }, 'Conversation Room'), h('h1', {}, p.question),
+    p.choices.map((c, i) => h('button', { class: 'option', 'aria-pressed': String(p.yourChoice === i), onclick: act(() => api('PUT', '/v1/me/polls/what_matters_most', { choice: i }), { message: 'Thank you for sharing.' }) },
+      c, p.results ? h('span', { class: 'arrow' }, `${p.results[i]}%`) : null)),
+    p.yourChoice === null ? h('p', { class: 'muted' }, 'Your answer is anonymous.')
+      : p.results ? h('p', { class: 'muted' }, 'Anonymous results from members.') : h('p', { class: 'muted' }, 'Saved. Results appear once enough members have answered, so no one can be identified.'));
+}
+
+function storiesPage() {
+  show(back('#/explore'), h('h1', {}, 'Real love. Real stories.'),
+    h('p', {}, 'Stories from couples who met on Unveiled will appear here, shared only with both partners’ consent.'),
+    card(h('p', {}, 'No stories yet — we will never invent one.')));
+}
+
+// ---------- The Haven ----------
+
+const FEELINGS = [
+  ['♡', 'Heartbroken', ['What part of this loss feels hardest?', 'What do you need today?', 'What small act of kindness can you offer yourself?']],
+  ['☾', 'Feeling lonely', ['When do you notice loneliness most?', 'Who might you feel comfortable contacting?', 'What could help you feel a little more connected?']],
+  ['≈', 'Overwhelmed', ['What is asking for your attention right now?', 'What can wait?', 'What is one manageable next step?']],
+  ['❀', 'Feeling rejected', ['What did you hope would happen?', 'What would you say to a friend in your place?', 'What do you appreciate about yourself?']],
+  ['✉', 'Missing someone', ['What do you miss most?', 'What need is connected to that memory?', 'How could you care for that need?']],
+  ['◉', 'Need to talk', ['What is on your mind?', 'What would you like someone to understand?', 'What kind of support would help?']],
+];
+
+function havenPage() {
+  show(back('#/'),
+    h('div', { class: 'comfort' }, h('span', { class: 'eyebrow' }, 'The Haven'), h('h1', {}, 'Some days, your heart needs somewhere to rest.'), h('p', {}, 'Choose what feels helpful today.')),
+    h('h2', {}, 'How are you feeling?'),
+    h('div', { class: 'grid' }, FEELINGS.map(([g, label], i) => tile(g, label, 'Find support →', `#/feeling/${i}`, i))),
+    h('h2', {}, 'Gentle tools'),
+    line('≈', 'A quiet moment', 'Guided breathing', '#/breathe'),
+    line('✧', 'Grounding', 'Notice your surroundings', '#/ground'),
+    line('✉', 'Letters never sent', 'Write privately', '#/unsent'),
+    line('❀', 'Private journal', 'Revisit or delete entries', '#/journal'),
+    line('♡', 'Human connection', 'Reach someone you trust', '#/human'),
+    supportCard(),
+    h('p', { class: 'muted' }, 'The Haven is private. Nothing here is used for matching, shared with matches, or visible to EverVow staff.'));
+}
+
+function feelingPage(_c, i) {
+  const f = FEELINGS[Number(i)];
+  if (!f) return navigate('#/haven');
+  show(back('#/haven'), h('span', { class: 'eyebrow' }, f[1]), h('h1', {}, 'What would help right now?'),
+    link(`#/guide/${i}/0`, 'Guide me through my feelings', 'primary teal'),
+    link('#/breathe', 'Help me feel calmer', 'secondary'),
+    link('#/unsent', 'Let me write privately', 'secondary'),
+    link('#/human', 'Help me reach a real person', 'secondary'),
+    supportCard());
+}
+
+function guidePage(_c, i, stepStr) {
+  const f = FEELINGS[Number(i)];
+  const step = Number(stepStr);
+  if (!f || !(step >= 0 && step < 3)) return navigate('#/haven');
+  const prompt = f[2][step];
+  const nextHash = step < 2 ? `#/guide/${i}/${step + 1}` : '#/haven-done';
+  const ta = h('textarea', { name: 'body', maxlength: 5000, placeholder: 'Write as much or as little as you want…', 'aria-label': prompt });
+  show(back(`#/feeling/${i}`), h('span', { class: 'eyebrow' }, `Reflection ${step + 1} of 3`), progress(step + 1), h('h1', {}, prompt),
+    h('form', { onsubmit: act(async () => {
+      if (ta.value.trim()) await api('POST', '/v1/me/haven/entries', { kind: 'guided', prompt, body: ta.value });
+    }, { go: nextHash }) }, ta,
+      h('button', { type: 'submit', class: 'primary teal' }, step === 2 ? 'Finish reflection' : 'Continue gently')),
+    link(nextHash, 'Skip', 'secondary'),
+    supportCard());
+}
+ROUTES['haven-done'] = () => show(h('h1', {}, 'A little kindness for yourself.'),
+  card(h('p', {}, 'Consider rest, a walk, or a conversation with someone you trust.')),
+  link('#/journal', 'View my private journal', 'primary teal'), link('#/haven', 'Return to The Haven', 'secondary'));
+
+let breathTimer = null;
+function stopBreathing() { clearInterval(breathTimer); breathTimer = null; }
+function breathePage() {
+  const orb = h('div', { class: 'orb', 'aria-hidden': 'true' }, 'Begin');
+  const status = h('p', { class: 'center', role: 'status' }, 'Optional one-minute exercise');
+  const btn = h('button', { class: 'primary teal', onclick: () => {
+    if (breathTimer) { stopBreathing(); orb.classList.remove('play'); orb.textContent = 'Begin'; status.textContent = 'Paused. Start again whenever you like.'; btn.textContent = 'Start breathing'; return; }
+    let s = 0;
+    orb.classList.add('play'); orb.textContent = 'Breathe in'; btn.textContent = 'Stop';
+    breathTimer = setInterval(() => {
+      s++;
+      orb.textContent = s % 8 < 4 ? 'Breathe in' : 'Breathe out';
+      status.textContent = `${s} seconds`;
+      if (s >= 60) { stopBreathing(); orb.classList.remove('play'); orb.textContent = 'Well done'; status.textContent = 'One minute, done.'; btn.textContent = 'Start again'; }
+    }, 1000);
+  } }, 'Start breathing');
+  show(back('#/haven'), h('h1', {}, 'A quiet moment.'), h('p', {}, 'Breathe comfortably, without forcing or holding your breath. Stop if it feels uncomfortable.'),
+    orb, status, btn, link('#/ground', 'Try grounding instead', 'secondary'));
+}
+
+function groundPage() {
+  show(back('#/haven'), h('h1', {}, 'Come back to this moment.'), h('p', {}, 'Notice your surroundings, at your own pace.'),
+    ['5 things you can see', '4 things you can feel', '3 things you can hear', '2 things you can smell', '1 thing you can taste']
+      .map((x) => h('label', { class: 'option' }, h('input', { type: 'checkbox' }), h('span', {}, x))),
+    link('#/haven', 'Finish whenever you are ready', 'primary teal'));
+}
+
+function unsentPage() {
+  show(back('#/haven'), h('h1', {}, 'Letters never sent.'), h('p', {}, 'Say what you feel without sending it to anyone.'),
+    h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/haven/entries', { kind: 'unsent', body: formData(ev.target).body }); clearDraft('unsent'); }, { message: 'Kept privately.', go: '#/journal' }) },
+      draftArea('unsent', { name: 'body', required: true, maxlength: 5000, placeholder: 'Dear you…', 'aria-label': 'Your letter' }),
+      h('button', { type: 'submit', class: 'primary teal' }, 'Keep it privately')),
+    h('button', { class: 'secondary', onclick: () => { clearDraft('unsent'); navigate('#/haven'); } }, 'Discard'));
+}
+
+async function journalPage() {
+  const { entries } = await api('GET', '/v1/me/haven/entries');
+  const KIND = { guided: 'Guided reflection', unsent: 'Letter never sent', journal: 'Journal' };
+  show(back('#/haven'), h('h1', {}, 'Your private space.'), h('p', {}, 'Only you can read these. Delete any of them at any time.'),
+    h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/haven/entries', { kind: 'journal', body: formData(ev.target).body }); clearDraft('journal'); }, { message: 'Saved privately.' }) },
+      draftArea('journal', { name: 'body', required: true, maxlength: 5000, placeholder: 'Today I…', 'aria-label': 'New journal entry' }),
+      h('button', { type: 'submit', class: 'primary teal' }, 'Save to my journal')),
+    entries.map((e) => card(h('span', { class: 'eyebrow' }, `${KIND[e.kind]} · ${new Date(e.createdAt).toLocaleDateString()}`), e.prompt ? h('p', {}, h('b', {}, e.prompt)) : null, h('p', {}, e.body),
+      h('button', { class: 'inline', onclick: act(() => api('DELETE', `/v1/me/haven/entries/${e.id}`), { message: 'Deleted.' }) }, 'Delete'))),
+    entries.length ? h('button', { class: 'ghost', onclick: act(() => api('DELETE', '/v1/me/haven/entries'), { message: 'Everything in your journal has been deleted.' }) }, 'Delete everything') : null);
+}
+
+function humanPage() {
+  show(back('#/haven'), h('h1', {}, 'Reach someone you trust.'), h('p', {}, 'A friend, family member, someone from your community or a qualified counsellor may help.'),
+    card(h('span', { class: 'eyebrow' }, 'Something you could send'), h('p', {}, 'Hey, I’ve been having a difficult day. Would you have time to talk or keep me company?')),
+    link('#/help', 'Find professional or crisis support', 'primary teal'));
+}
+
+function helpPage() {
+  show(back('#/haven'), h('h1', {}, 'Real people can help.'),
+    h('div', { class: 'card warm' }, h('b', {}, 'If you are in danger or cannot stay safe, call your local emergency number now'), h('p', {}, '911 in the US and Canada · 999 in the UK.')),
+    card(h('b', {}, 'United States'), h('p', {}, 'Call or text 988 to reach the 988 Suicide & Crisis Lifeline.'), h('a', { href: 'https://988lifeline.org/', target: '_blank', rel: 'noopener' }, '988lifeline.org')),
+    card(h('b', {}, 'Anywhere else'), h('p', {}, 'Find free, confidential helplines in your country.'), h('a', { href: 'https://findahelpline.com/', target: '_blank', rel: 'noopener' }, 'findahelpline.com')),
+    h('p', { class: 'muted' }, 'Unveiled does not monitor The Haven and does not contact anyone on your behalf from here.'));
+}
+
+// ---------- journey ----------
+
+const MILESTONES = [
+  ['The introduction', 'Discover someone beyond appearances.'], ['Love letters', 'Three questions each.'],
+  ['Your first blind date', 'Meet in person with intention.'], ['The mutual decision', 'Decide independently whether to continue.'],
+  ['The unveiling', 'See each other after a mutual yes.'], ['Growing together', 'Build something meaningful.'],
+  ['Our engagement', 'Celebrate a shared commitment.'], ['Our wedding', 'Begin your EverVow wedding journey.'],
+];
+const STAGE_INDEX = { offered: 0, love_letters: 1, first_date_decision: 2, date_scheduling: 2, date_scheduled: 2, post_date_decision: 3, unveiled: 4, relationship: 5 };
+
+async function journeyPage({ match }) {
+  let confirmed = [];
+  if (match && ['unveiled', 'relationship'].includes(match.stage)) {
+    confirmed = (await api('GET', '/v1/me/milestones')).milestones.filter((m) => m.confirmed).map((m) => m.kind);
+  }
+  const current = match ? STAGE_INDEX[match.stage] ?? 0 : -1;
+  const done = (i) => i < current || (i === 6 && confirmed.includes('engaged')) || (i === 7 && confirmed.includes('married'));
+  const reached = MILESTONES.filter((_, i) => done(i)).length;
+  show(h('section', { class: 'profile' }, h('h1', {}, 'Every chapter matters.'), h('p', {}, `${reached} of 8 milestones reached`)),
+    h('h2', {}, 'Your journey'),
+    h('ol', { class: 'timeline' }, MILESTONES.map(([title, sub], i) => {
+      const state = done(i) ? 'done' : i === current ? 'current' : '';
+      const body = [h('span', { class: 'eyebrow' }, done(i) ? 'Completed' : i === current ? 'Current chapter' : 'Upcoming'), h('b', {}, title), h('small', {}, sub)];
+      return h('li', {}, i === current ? h('a', { class: `event ${state}`, href: '#/connect', 'aria-current': 'step' }, body) : h('div', { class: `event ${state}` }, body));
+    })),
+    link('#/past', 'Past connections', 'secondary'),
+    havenLink());
 }
 
 // ---------- past connections and second chance ----------
 
 const REACHED = { introduced: 'Introduced', love_letters: 'Wrote love letters', met_in_person: 'Met in person', unveiled: 'Unveiled' };
 const FEEDBACK = [
-  ['different_relationship_goals', 'We want different things from a relationship'],
-  ['different_values', 'Our values felt different'],
-  ['different_family_plans', 'We hope for different things for family'],
-  ['no_connection', 'I did not feel a connection'],
-  ['prefer_not_to_say', 'I would rather not say'],
+  ['different_relationship_goals', 'We want different things from a relationship'], ['different_values', 'Our values felt different'],
+  ['different_family_plans', 'We hope for different things for family'], ['no_connection', 'I did not feel a connection'], ['prefer_not_to_say', 'I would rather not say'],
 ];
 
 async function pastPage() {
   const [{ pastConnections }, sc] = await Promise.all([api('GET', '/v1/me/past-connections'), api('GET', '/v1/me/second-chance')]);
-  show(
-    h('h1', {}, 'Past connections'),
-    h('p', { class: 'lede' }, 'You can ask for a second chance once with each person. If they say no, that is final.'),
-    sc.incoming.length ? h('section', { class: 'panel' }, h('h2', {}, 'Someone would like a second chance'),
-      sc.incoming.map((r) => h('div', { class: 'quiet' },
-        h('p', {}, r.firstName ? `${r.firstName} would like to reconnect.` : 'A past introduction would like to reconnect.'),
-        r.note ? h('p', { class: 'letter' }, r.note) : null,
-        h('div', { class: 'actions' },
-          h('button', { onclick: act(async () => { const x = await api('POST', `/v1/me/second-chance/${r.id}`, { action: 'accept' }); toast(x.outcome === 'reconnected' ? 'You are reconnected.' : 'Accepted. You will reconnect when you are both free.'); }) }, 'Reconnect'),
-          h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/second-chance/${r.id}`, { action: 'decline' }), { message: 'Declined.' }) }, 'No, thank you'))))) : null,
-    pastConnections.length === 0 ? h('p', { class: 'quiet' }, 'Nothing here yet. Connections you have closed will appear here.') : null,
+  show(back('#/journey'), h('h1', {}, 'Perhaps another chapter.'),
+    h('p', {}, 'You can ask for a second chance once with each person. If they say no, that is final.'),
+    sc.incoming.map((r) => card(h('b', {}, r.firstName ? `${r.firstName} would like to reconnect.` : 'A past introduction would like to reconnect.'),
+      r.note ? h('p', { class: 'letter' }, r.note) : null,
+      h('button', { class: 'primary rose', onclick: act(async () => { const x = await api('POST', `/v1/me/second-chance/${r.id}`, { action: 'accept' }); toast(x.outcome === 'reconnected' ? 'You are reconnected.' : 'Accepted. You will reconnect when you are both free.'); }) }, 'Reconnect'),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/second-chance/${r.id}`, { action: 'decline' }), { message: 'Declined.' }) }, 'No, thank you'))),
+    pastConnections.length === 0 ? card(h('p', {}, 'No past connections yet. Connections that close will appear here.')) : null,
     pastConnections.map((c) => {
       const mine = sc.outgoing.find((o) => o.pastConnectionId === c.id);
-      return h('section', { class: 'panel' },
-        h('h3', {}, c.firstName ?? 'A past introduction', h('span', { class: 'muted' }, ` · ${REACHED[c.reached]} · ended ${new Date(c.closedAt).toLocaleDateString()}`)),
-        c.themes.length ? h('p', { class: 'muted' }, c.themes.join('. ')) : null,
-        mine ? h('p', { class: 'status-pill' }, mine.status === 'waiting' ? 'Your request is waiting' : mine.status === 'reconnected' ? 'Reconnected' : mine.status === 'declined' ? 'They chose not to reconnect' : `Request ${mine.status}`) : null,
-        c.canLeaveFeedback ? h('form', { class: 'subsection', onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/feedback', { category: f.category, text: f.text || undefined }); }, { message: 'Thank you. Your feedback will be shared kindly.' }) },
+      return card(
+        h('b', {}, c.firstName ?? 'A past introduction'), h('p', { class: 'muted' }, `${REACHED[c.reached]} · ended ${new Date(c.closedAt).toLocaleDateString()}`),
+        mine ? h('span', { class: 'pill' }, mine.status === 'waiting' ? 'Request pending — both must be available and agree' : mine.status === 'reconnected' ? 'Reconnected' : mine.status === 'declined' ? 'They chose not to reconnect' : `Request ${mine.status}`) : null,
+        c.canLeaveFeedback ? h('form', { onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/feedback', { category: f.category, text: f.text || undefined }); }, { message: 'Thank you. Your feedback will be shared kindly.' }) },
           h('h3', {}, 'Share a kind reason (optional)'),
-          h('p', { class: 'muted' }, 'It helps them on their journey. Your name is never shown.'),
-          h('label', { for: `fb-${c.id}` }, 'Reason'),
-          h('select', { id: `fb-${c.id}`, name: 'category' }, FEEDBACK.map(([v, l]) => h('option', { value: v }, l))),
-          h('label', { for: `fbt-${c.id}` }, 'A personal note', h('span', { class: 'hint' }, 'Reviewed by our team before it is shared.')),
+          h('label', { for: `fb-${c.id}` }, 'Reason'), h('select', { id: `fb-${c.id}`, name: 'category' }, FEEDBACK.map(([v, l]) => h('option', { value: v }, l))),
+          h('label', { for: `fbt-${c.id}` }, 'A personal note', h('span', { class: 'hint' }, 'Reviewed by our team before it is shared. Your name is never shown.')),
           h('textarea', { id: `fbt-${c.id}`, name: 'text', maxlength: 600 }),
-          h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Send feedback'))) : null,
-        c.canAskForSecondChance ? h('form', { class: 'subsection', onsubmit: act(async (ev) => {
-          const r = await api('POST', `/v1/me/past-connections/${c.id}/second-chance`, { note: formData(ev.target).note || undefined });
-          toast(r.message);
-        }) },
-          h('h3', {}, 'Changed your mind?'),
-          h('label', { for: `n-${c.id}` }, 'A short note (optional)'),
-          h('textarea', { id: `n-${c.id}`, name: 'note', maxlength: 300 }),
-          h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Ask for a second chance'))) : null,
-      );
+          h('button', { type: 'submit', class: 'secondary' }, 'Send feedback')) : null,
+        c.canAskForSecondChance ? h('form', { onsubmit: act(async (ev) => { const r = await api('POST', `/v1/me/past-connections/${c.id}/second-chance`, { note: formData(ev.target).note || undefined }); toast(r.message); }) },
+          h('label', { for: `n-${c.id}` }, 'A short note (optional)'), h('textarea', { id: `n-${c.id}`, name: 'note', maxlength: 300 }),
+          h('button', { type: 'submit', class: 'primary' }, 'Request a second chance')) : null);
     }),
-  );
+    havenLink());
 }
 
-// ---------- safety ----------
+// ---------- you ----------
+
+function youPage({ profile }) {
+  show(h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, profile.firstName[0]), h('h1', {}, profile.firstName), h('p', {}, 'Your private profile')),
+    line('❀', 'Discovery Report', 'Your personal insights', '#/report'),
+    line('◇', 'Sharing preferences', 'Control your information', '#/sharing'),
+    line('♡', 'Matchmaking', 'Your intentions, preferences and pause', '#/matchmaking'),
+    line('◈', 'Privacy and safety', 'Trusted contact and reporting', '#/safety'),
+    line('∞', 'Past connections', 'Second chances', '#/past'),
+    line('♧', 'Notifications', 'Updates on your journey', '#/updates'),
+    havenLink(),
+    h('button', { class: 'ghost', onclick: act(async () => { await api('POST', '/v1/auth/logout'); store.clearAll(); }, { message: 'Signed out. Until next time.', go: '#/' }) }, 'Sign out'));
+}
+
+async function matchmakingPage({ profile, match }) {
+  const status = await api('GET', '/v1/me/matching/status');
+  show(back('#/you'), h('h1', {}, 'Your matchmaking.'),
+    card(h('dl', { class: 'facts' }, h('dt', {}, 'Looking for'), h('dd', {}, profile.intent === 'marriage' ? 'Marriage' : 'A long-term relationship'),
+      h('dt', {}, 'City'), h('dd', {}, profile.city), h('dt', {}, 'Status'), h('dd', {}, match ? 'In a connection' : status.paused ? 'Paused' : 'Active'))),
+    link('#/profile', 'Edit your profile', 'secondary'),
+    status.paused
+      ? h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Matchmaking resumed.' }) }, 'Resume matchmaking')
+      : h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/pause'), { message: 'Matchmaking paused.' }) }, 'Pause matchmaking'),
+    h('p', { class: 'muted' }, 'Pausing stops new introductions. A connection you are already in carries on until you choose otherwise.'));
+}
+
+function privacyPage() { navigate('#/safety'); }
 
 async function safetyPage() {
-  show(
-    h('h1', {}, 'Safety'),
-    h('p', { class: 'lede' }, 'Every date is in a public place arranged by EverVow, and our safety team is on hand while it happens.'),
-    h('form', { class: 'panel', onsubmit: act((ev) => { const f = formData(ev.target); return api('PUT', '/v1/me/trusted-contact', { name: f.name, phone: f.phone || undefined, email: f.email || undefined }); }, { message: 'Trusted contact saved.' }) },
+  show(back('#/you'), h('h1', {}, 'Your safety comes first.'),
+    h('p', {}, 'Every date is in a public place arranged by EverVow, and our safety team is on hand while it happens.'),
+    h('form', { class: 'card plain', onsubmit: act((ev) => { const f = formData(ev.target); return api('PUT', '/v1/me/trusted-contact', { name: f.name, phone: f.phone || undefined, email: f.email || undefined }); }, { message: 'Trusted contact saved.' }) },
       h('h2', {}, 'Your trusted contact'),
       h('p', { class: 'muted' }, 'If you need help during a date, our team may contact them. They only learn when and where your date is.'),
       h('label', { for: 'tn' }, 'Name'), h('input', { id: 'tn', name: 'name', type: 'text', required: true, maxlength: 80 }),
       h('div', { class: 'row' },
         h('div', {}, h('label', { for: 'tp' }, 'Phone'), h('input', { id: 'tp', name: 'phone', type: 'text', inputmode: 'tel' })),
         h('div', {}, h('label', { for: 'te' }, 'Email'), h('input', { id: 'te', name: 'email', type: 'email' }))),
-      h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Save trusted contact'))),
-    h('form', { class: 'panel', onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/report', { category: f.category, details: f.details }); }, { message: 'Thank you. Our safety team will review this privately.' }) },
+      h('button', { type: 'submit', class: 'primary' }, 'Save trusted contact')),
+    h('form', { class: 'card plain', onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/report', { category: f.category, details: f.details }); }, { message: 'Thank you. Our safety team will review this privately.' }) },
       h('h2', {}, 'Report a concern'),
       h('p', { class: 'muted' }, 'About your current or most recent match. They are never told who reported them.'),
       h('label', { for: 'rc' }, 'What happened?'),
@@ -753,21 +1062,34 @@ async function safetyPage() {
         [['safety', 'I felt unsafe'], ['harassment', 'Harassment'], ['scam', 'Asked for money or seemed like a scam'], ['impersonation', 'Not who they said they were'], ['inappropriate_content', 'Inappropriate messages'], ['underage', 'May be under 18'], ['other', 'Something else']]
           .map(([v, l]) => h('option', { value: v }, l))),
       h('label', { for: 'rd' }, 'Details'), h('textarea', { id: 'rd', name: 'details', maxlength: 5000 }),
-      h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Send report'))),
-    h('p', { class: 'muted' }, 'If you are in immediate danger, call your local emergency number (911 in the US and Canada, 999 in the UK).'),
-  );
+      h('button', { type: 'submit', class: 'primary' }, 'Send report')),
+    h('h2', {}, 'Private by design'),
+    card(h('p', {}, 'Names and photos stay hidden until you both say yes after your first date. The Haven and private writing are never shared. Discovery answers are shared only if you choose.')),
+    h('p', { class: 'muted' }, 'In immediate danger? Call your local emergency number (911 in the US and Canada, 999 in the UK).'));
 }
 
-// ---------- updates ----------
+// ---------- notifications ----------
+
+const NOTE_LINK = {
+  match_offered: '#/connect', match_update: '#/connect', date_proposed: '#/connect', date_confirmed: '#/connect', date_changed: '#/connect',
+  decision_open: '#/connect', unveiled: '#/connect', milestone: '#/connect', new_message: '#/messages', second_chance: '#/past',
+  match_closed: '#/past', feedback_received: '#/connect',
+};
+const NOTE_TITLE = {
+  match_offered: 'You have a new introduction', match_update: 'An update on your connection', date_proposed: 'A date has been proposed',
+  date_confirmed: 'Your date is confirmed', date_changed: 'Your date has changed', decision_open: 'A decision is waiting for you', unveiled: 'You are unveiled',
+  milestone: 'A milestone to confirm', new_message: 'A new message', second_chance: 'About a second chance', match_closed: 'A connection has closed',
+  feedback_received: 'Kind words from a past introduction',
+};
 
 async function updatesPage() {
   const { notifications } = await api('GET', '/v1/me/notifications');
   await api('POST', '/v1/me/notifications/read');
-  show(h('h1', {}, 'Updates'),
-    h('p', { class: 'muted' }, 'Updates never contain details, so nothing private shows on your lock screen. Open your journey to see what changed.'),
-    notifications.length ? h('ul', {}, notifications.map((n) => h('li', {}, `${n.text} `, h('span', { class: 'muted' }, when(n.createdAt))))) : h('p', { class: 'quiet' }, 'No updates yet.'),
-    h('p', {}, h('a', { href: '#/' }, 'Go to your journey')));
-  renderNav(true);
+  show(h('h1', {}, 'Notifications.'),
+    h('p', { class: 'muted' }, 'Notifications never contain details, so nothing private shows on your lock screen.'),
+    notifications.length ? notifications.map((n) => line(n.read ? '♧' : '♥', NOTE_TITLE[n.kind] ?? n.text, when(n.createdAt), NOTE_LINK[n.kind] ?? '#/'))
+      : card(h('p', {}, 'You are all caught up.')));
+  renderShell(true, Boolean(ctxCache?.match));
 }
 
 // Light polling: when something changes on the other side, offer a refresh instead of replacing the page
@@ -781,16 +1103,14 @@ async function matchSignature() {
   } catch { return lastSignature; }
 }
 setInterval(async () => {
-  if (document.hidden || (location.hash && location.hash !== '#/')) return;
+  if (document.hidden || !['#/connect', '#/', ''].includes(location.hash)) return;
   const sig = await matchSignature();
   if (lastSignature !== null && sig !== lastSignature && !document.getElementById('update-banner')) {
-    main.prepend(h('div', { id: 'update-banner', class: 'panel', role: 'status' },
-      h('span', {}, 'There is an update on your journey. '),
-      h('button', { class: 'secondary', onclick: () => render() }, 'Show it')));
+    main.prepend(h('div', { id: 'update-banner', class: 'card', role: 'status' },
+      h('span', {}, 'There is an update on your journey. '), h('button', { class: 'inline', onclick: () => render() }, 'Show it')));
   }
   lastSignature = sig;
 }, 15000);
-// Reset the signature whenever the journey is rendered, so the banner only appears for changes made elsewhere.
 window.addEventListener('unveiled:rendered', async () => { lastSignature = await matchSignature(); });
 
-render().catch((e) => show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e.message)));
+render().catch(fatal);

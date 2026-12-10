@@ -77,13 +77,17 @@ test('new member: sign up and complete onboarding', async () => {
   await page.click('button:has-text("Save my profile")');
   await page.waitForSelector('text=We are checking your identity');
   await snap(page, '03-pending-verification');
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    await snap(page, `03-home-${width}`);
+  }
   await ctx.close();
 });
 
 test('two members and staff: from introduction to unveiling, through the real screens', async () => {
   const staff = await signedIn('lead@demo.evervow.test', '/staff/', 1280);
-  const amara = await signedIn('amara@demo.test');
-  const daniel = await signedIn('daniel@demo.test');
+  const amara = await signedIn('amara@demo.test', '/app/#/connect');
+  const daniel = await signedIn('daniel@demo.test', '/app/#/connect');
 
   // Staff: set a reason, verify Nia (from the previous test), run matching.
   await staff.page.waitForSelector('text=Reason for access');
@@ -97,26 +101,30 @@ test('two members and staff: from introduction to unveiling, through the real sc
 
   // Introduction: the veil.
   await amara.page.reload();
-  await amara.page.waitForSelector('text=You have an introduction');
+  await amara.page.waitForSelector('text=Someone worth knowing.');
   await snap(amara.page, '04-introduction-veil');
-  await amara.page.click('button:has-text("Yes, start writing")');
+  await amara.page.click('button:has-text("Accept introduction")');
   await amara.page.waitForSelector('text=You said yes.');
   await daniel.page.reload();
-  await daniel.page.click('button:has-text("Yes, start writing")');
+  await daniel.page.click('button:has-text("Accept introduction")');
 
   // Love letters.
   await amara.page.reload();
-  await amara.page.waitForSelector('h1:has-text("Love letters")');
+  await amara.page.waitForSelector('h1:has-text("Ask from the heart.")');
   await amara.page.fill('#q', 'What does a good Sunday look like to you?');
-  await amara.page.click('button:has-text("Send question")');
-  await amara.page.waitForSelector('text=Waiting for their answer');
+  await amara.page.click('button:has-text("Seal and send")');
+  await amara.page.waitForSelector('text=Your letter is on its way.');
   await daniel.page.reload();
+  await daniel.page.click('button[aria-label="Open letter"]');
   await daniel.page.fill('#ans', 'Church in the morning, then a long lunch with family and a walk by the river.');
-  await daniel.page.click('button:has-text("Send answer")');
+  await daniel.page.click('button:has-text("Seal and send my answer")');
   await daniel.page.fill('#q', 'Text me at 617 555 0100?');
-  await daniel.page.click('button:has-text("Send question")');
+  await daniel.page.click('button:has-text("Seal and send")');
   await daniel.page.waitForSelector('text=Please do not share phone numbers');
   await amara.page.reload();
+  await amara.page.waitForSelector('text=They wrote back.');
+  await snap(amara.page, '05a-envelope');
+  await amara.page.click('button[aria-label="Open letter"]');
   await amara.page.waitForSelector('text=Church in the morning');
   await snap(amara.page, '05-love-letters');
   // Finish the remaining letters (exactly three each) directly, so the test stays focused on the screens.
@@ -128,14 +136,14 @@ test('two members and staff: from introduction to unveiling, through the real sc
   // Decide to meet.
   for (const p of [amara.page, daniel.page]) {
     await p.reload();
-    await p.waitForSelector('text=Meet for a first date?');
+    await p.waitForSelector('text=Shall we meet?');
   }
   await snap(amara.page, '06-decide-to-meet');
-  await amara.page.click('button:has-text("Yes, I would like to meet")');
-  await amara.page.waitForSelector('text=Your match can see');
+  await amara.page.click('button:has-text("Yes, I would love to")');
+  await amara.page.waitForSelector('text=Your match is making their own choice');
   await daniel.page.reload();
   await daniel.page.waitForSelector('text=Your match would like to meet you');
-  await daniel.page.click('button:has-text("Yes, I would like to meet")');
+  await daniel.page.click('button:has-text("Yes, I would love to")');
 
   // Availability.
   const day = new Date(Date.now() + 3 * 86_400_000);
@@ -171,7 +179,7 @@ test('two members and staff: from introduction to unveiling, through the real sc
   await amara.page.reload();
   await amara.page.waitForSelector('text=Your meeting words');
   await snap(amara.page, '08-date-confirmed');
-  const danielCode = (await daniel.page.reload(), await daniel.page.textContent('.code'));
+  const danielCode = (await daniel.page.reload(), await daniel.page.textContent('.words'));
 
   // At the venue: fast-forward the clock in the database, confirm the code, press the help button.
   const m = db.sql(`SELECT id FROM matches WHERE stage = 'date_scheduled';`);
@@ -194,13 +202,64 @@ test('two members and staff: from introduction to unveiling, through the real sc
   await staff.page.waitForSelector('text=decisions opened: 1');
   for (const p of [amara.page, daniel.page]) {
     await p.reload();
-    await p.click('button:has-text("Yes, I would like that")');
+    await p.click('button:has-text("Continue to my decision")');
+    await p.click('button:has-text("Yes, I would")');
   }
   await amara.page.reload();
-  await amara.page.waitForSelector('text=You are unveiled');
+  await amara.page.waitForSelector('text=They chose you too.');
   await amara.page.waitForSelector('text=Daniel, ');
-  await amara.page.waitForTimeout(1200); // let the unveiling animation finish
   await snap(amara.page, '13-unveiled');
 
+  // Messages open after the unveiling.
+  await amara.page.click('a:has-text("Send a message")');
+  await amara.page.fill('#msg', 'I loved our evening.');
+  await amara.page.click('button:has-text("Send")');
+  await daniel.page.goto(base + '/app/#/messages');
+  await daniel.page.waitForSelector('text=I loved our evening.');
+  await snap(daniel.page, '14-messages');
+
   for (const who of [amara, daniel, staff]) assert.deepEqual(who.errors, [], `browser errors: ${JSON.stringify(who.errors)}`);
+});
+
+test('explore and The Haven: discovery, sharing, private journal', async () => {
+  const { page, errors } = await signedIn('amara@demo.test', '/app/#/rooms', 390);
+  await page.waitForSelector('text=Discover yourself.');
+  await page.click('a:has-text("Values & Purpose")');
+  await page.click('button:has-text("Discover my insight")');
+  await page.waitForSelector('text=Choose an answer or skip.');
+  await page.click('button.option:has-text("A peaceful home")');
+  await page.click('button:has-text("Discover my insight")');
+  await page.waitForSelector('text=A little more about you.');
+  await snap(page, '20-insight');
+  await page.goto(base + '/app/#/report');
+  await page.waitForSelector('text=1 reflection explored');
+  await page.click('a:has-text("Choose what to share")');
+  await page.check('input[name="share"]');
+  await page.check('input[name="consent"]');
+  await page.click('button:has-text("Save sharing choices")');
+  await page.waitForSelector('text=Sharing choices saved.');
+
+  await page.goto(base + '/app/#/haven');
+  await page.waitForSelector('text=Some days, your heart needs somewhere to rest.');
+  await snap(page, '21-haven');
+  await page.click('a:has-text("Heartbroken")');
+  await page.click('a:has-text("Guide me through my feelings")');
+  await page.fill('textarea', 'A private haven entry.');
+  await page.click('button:has-text("Continue gently")');
+  await page.waitForSelector('text=Reflection 2 of 3');
+  await page.click('main a:has-text("Skip")');
+  await page.waitForSelector('text=Reflection 3 of 3');
+  await page.click('main a:has-text("Skip")');
+  await page.waitForSelector('text=A little kindness for yourself.');
+  await page.click('a:has-text("View my private journal")');
+  await page.waitForSelector('text=A private haven entry.');
+  await snap(page, '22-journal');
+  // Haven text never appears in the discovery report.
+  await page.goto(base + '/app/#/report');
+  await page.waitForSelector('text=Your relationship portrait.');
+  assert.ok(!(await page.textContent('main'))!.includes('A private haven entry.'));
+  await page.goto(base + '/app/#/journal');
+  await page.click('button:has-text("Delete")');
+  await page.waitForSelector('main >> text=A private haven entry.', { state: 'detached' });
+  assert.deepEqual(errors, []);
 });
