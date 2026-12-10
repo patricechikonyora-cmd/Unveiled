@@ -19,6 +19,49 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children);
+  return el;
+}
+/** Line icons drawn in the current text colour. */
+function icon(...paths) {
+  return svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    ...paths.map((d) => svg('path', { d })));
+}
+const HEART = 'M12 20.5s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z';
+const ICONS = {
+  journey: () => icon(HEART),
+  past: () => icon('M4 6.5h16v11H4z', 'M4.5 7l7.5 6 7.5-6'),
+  updates: () => icon('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0'),
+  safety: () => icon('M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z', 'M9 12l2 2 4-4'),
+  signout: () => icon('M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3', 'M10 8l-4 4 4 4', 'M6 12h10'),
+};
+/** Two wedding rings, gold and rose. */
+function rings() {
+  return svg('svg', { class: 'rings', viewBox: '0 0 128 84', 'aria-hidden': 'true' },
+    svg('circle', { cx: '50', cy: '48', r: '26', fill: 'none', stroke: '#b8913f', 'stroke-width': '5' }),
+    svg('circle', { cx: '78', cy: '48', r: '26', fill: 'none', stroke: '#a8325f', 'stroke-width': '5' }),
+    svg('path', { d: 'M50 22l-6-8h12z', fill: '#e9d7a6', stroke: '#b8913f', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }));
+}
+/** A small gold flourish to close a heading. */
+function flourish() {
+  return svg('svg', { class: 'flourish', viewBox: '0 0 92 14', 'aria-hidden': 'true' },
+    svg('path', { d: 'M2 7h32M58 7h32', stroke: 'currentColor', 'stroke-width': '1', fill: 'none' }),
+    svg('path', { d: 'M46 12s-6-3.7-6-8.1A3.4 3.4 0 0 1 46 2a3.4 3.4 0 0 1 6 1.9c0 4.4-6 8.1-6 8.1z', fill: 'currentColor' }));
+}
+/** The wax seal on the veil. */
+function seal() {
+  return svg('svg', { class: 'seal', viewBox: '0 0 40 40', 'aria-hidden': 'true' },
+    svg('defs', {}, svg('radialGradient', { id: 'wax', cx: '35%', cy: '30%' },
+      svg('stop', { offset: '0', 'stop-color': '#d0688f' }), svg('stop', { offset: '1', 'stop-color': '#8f2d57' }))),
+    svg('circle', { cx: '20', cy: '20', r: '18', fill: 'url(#wax)' }),
+    svg('circle', { cx: '20', cy: '20', r: '13.5', fill: 'none', stroke: 'rgba(255,255,255,.35)', 'stroke-width': '1' }),
+    svg('path', { d: 'M20 27s-7-4.3-7-9.4A4 4 0 0 1 20 15a4 4 0 0 1 7 2.6c0 5.1-7 9.4-7 9.4z', fill: 'rgba(255,255,255,.85)' }));
+}
+
 async function api(method, path, body) {
   const res = await fetch(path, {
     method, credentials: 'same-origin',
@@ -68,9 +111,20 @@ function when(iso) {
   return new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+let lastView = '';
 function show(...nodes) {
-  main.replaceChildren(...nodes.flat().filter((n) => n !== null && n !== undefined && n !== false));
+  const list = nodes.flat().filter((n) => n !== null && n !== undefined && n !== false);
+  main.replaceChildren(...list);
+  const view = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
+  if (view !== lastView) {
+    main.classList.remove('enter');
+    void main.offsetWidth; // restart the entrance animation
+    main.classList.add('enter');
+    window.scrollTo({ top: 0 });
+    lastView = view;
+  }
   main.focus({ preventScroll: true });
+  window.dispatchEvent(new Event('unveiled:rendered'));
 }
 
 // ---------- navigation ----------
@@ -83,17 +137,20 @@ const routes = {
 };
 
 async function renderNav(signedIn) {
-  if (!signedIn) return nav.replaceChildren();
+  const top = document.getElementById('top-actions');
+  if (!signedIn) { nav.replaceChildren(); top.replaceChildren(); return; }
   let unread = 0;
   try { unread = (await api('GET', '/v1/me/notifications')).notifications.filter((n) => !n.read).length; } catch { /* ignore */ }
-  const link = (href, label, extra) => h('a', { href, 'aria-current': (location.hash || '#/') === href ? 'page' : false }, label, extra);
+  const here = location.hash || '#/';
+  const tab = (href, label, key, extra) => h('a', { href, 'aria-current': here === href ? 'page' : false }, ICONS[key](), h('span', {}, label), extra);
   nav.replaceChildren(
-    link('#/', 'Your journey'),
-    link('#/past', 'Past connections'),
-    link('#/updates', 'Updates', unread ? h('span', { class: 'badge', 'aria-label': `${unread} unread` }, unread) : null),
-    link('#/safety', 'Safety'),
-    h('button', { type: 'button', onclick: act(() => api('POST', '/v1/auth/logout'), { message: 'Signed out.' }) }, 'Sign out'),
+    tab('#/', 'Journey', 'journey'),
+    tab('#/past', 'Past', 'past'),
+    tab('#/updates', 'Updates', 'updates', unread ? h('span', { class: 'badge', 'aria-label': `${unread} unread` }, unread > 9 ? '9+' : unread) : null),
+    tab('#/safety', 'Safety', 'safety'),
   );
+  top.replaceChildren(h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Sign out', title: 'Sign out',
+    onclick: act(() => api('POST', '/v1/auth/logout'), { message: 'Signed out. Until next time.' }) }, ICONS.signout()));
 }
 
 async function render() {
@@ -131,8 +188,10 @@ function authPage(mode = 'signin') {
         signin ? 'New here? Create an account' : 'Already a member? Sign in')),
   );
   show(
-    h('h1', {}, 'No swiping. One introduction at a time.'),
-    h('p', { class: 'lede' }, 'Unveiled introduces you to one person whose values fit yours. You write to each other before you meet, and you see each other only after the first date — if you both want to.'),
+    h('div', { class: 'hero' },
+      rings(),
+      h('h1', {}, 'No swiping. One introduction at a time.'),
+      h('p', { class: 'lede' }, 'Unveiled introduces you to one person whose values fit yours. You write to each other before you meet, and you see each other only after the first date — if you both want to.')),
     form,
   );
 }
@@ -234,6 +293,7 @@ function veil(match, { compact = false } = {}) {
   const themes = match.introduction?.themes ?? [];
   const topics = match.introduction?.suggestedTopics ?? [];
   return h('section', { class: 'veil', 'aria-label': 'Your match, still veiled' },
+    seal(),
     h('p', { class: 'who' }, 'Someone whose values meet yours'),
     themes.length ? h('ul', {}, themes.map((t) => h('li', {}, t))) : null,
     topics.length && !compact ? h('p', { class: 'muted' }, `You might write about ${topics.join('; ')}.`) : null,
@@ -266,7 +326,7 @@ async function journeyPage() {
 async function waitingPage(profile) {
   const fb = (await api('GET', '/v1/me/feedback')).feedback;
   show(
-    h('h1', {}, `We are looking for your introduction, ${profile.firstName}`),
+    h('h1', {}, `We are looking for your introduction, ${profile.firstName}`), flourish(),
     h('p', { class: 'lede' }, 'We only introduce you to someone who suits you as well as you suit them. That can take a little while, and that is by design.'),
     h('p', {}, h('a', { href: '#/past' }, 'See your past connections'), ' if you would like to ask for a second chance.'),
     fb.length ? h('section', { class: 'panel' }, h('h2', {}, 'Feedback you have received'),
@@ -291,7 +351,7 @@ function decisionBlock(match, question, yesLabel, noLabel) {
 
 const STAGE_PAGES = {
   async offered(m) {
-    return [h('h1', {}, 'You have an introduction'), veil(m), ...decisionBlock(m, 'Would you like to write to each other?', 'Yes, start writing', 'Not for me')];
+    return [h('h1', {}, 'You have an introduction'), flourish(), veil(m), ...decisionBlock(m, 'Would you like to write to each other?', 'Yes, start writing', 'Not for me')];
   },
 
   async love_letters(m) {
@@ -365,20 +425,20 @@ const STAGE_PAGES = {
     return [
       h('h1', {}, 'Your date is confirmed'),
       planFacts(d.plan),
-      h('section', { class: 'panel' },
-        h('h2', {}, 'Your meeting code'),
-        h('p', {}, 'When you arrive, tell your date this code. They will tell you theirs.'),
-        h('p', { class: 'code', 'aria-label': `Your code: ${d.yourMeetingCode.split('').join(' ')}` }, d.yourMeetingCode),
+      h('section', { class: 'panel words' },
+        h('h2', {}, 'Your meeting words'),
+        h('p', {}, 'When you meet, say your words to each other. It is how you both know you have found the right person — and a gentle way to say hello.'),
+        h('p', { class: 'code', 'aria-label': `Your words: ${d.yourMeetingCode}` }, titleCase(d.yourMeetingCode)),
         d.meetingCodes.youConfirmedTheirs
-          ? h('p', { class: 'status-pill ok' }, 'You confirmed their code')
+          ? h('p', { class: 'status-pill ok' }, 'You heard their words')
           : h('form', { onsubmit: act(async (ev) => {
             const r = await api('POST', '/v1/me/match/meeting-code', { code: formData(ev.target).code });
-            toast(r.confirmed ? 'Code confirmed. Enjoy your date.' : r.message);
+            toast(r.confirmed ? 'Their words match. Enjoy your evening.' : r.message);
           }) },
-            h('label', { for: 'mc' }, 'Their code'),
-            h('input', { id: 'mc', name: 'code', type: 'text', required: true, maxlength: 6, autocomplete: 'off', autocapitalize: 'characters' }),
-            h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Check their code'))),
-        d.meetingCodes.theyConfirmedYours ? h('p', { class: 'status-pill ok' }, 'They confirmed your code') : null,
+            h('label', { for: 'mc' }, 'Their words'),
+            h('input', { id: 'mc', name: 'code', type: 'text', required: true, maxlength: 30, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'e.g. golden lantern' }),
+            h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Check their words'))),
+        d.meetingCodes.theyConfirmedYours ? h('p', { class: 'status-pill ok' }, 'They heard your words') : null,
       ),
       h('section', { class: 'panel' },
         h('h2', {}, 'Check in'),
@@ -391,8 +451,8 @@ const STAGE_PAGES = {
           h('button', { class: 'alarm', onclick: act(async () => {
             const r = await api('POST', '/v1/me/match/check-in', { kind: 'emergency' });
             alertBox(r.guidance);
-          }) }, 'I need help now')),
-        h('div', { id: 'guidance', role: 'alert' }),
+          }, { then: async () => {} /* keep the emergency guidance on screen; do not re-render */ }) }, 'I need help now')),
+        h('div', { id: 'guidance', role: 'alert' }, ...guidanceNodes()),
       ),
       h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: act(() => api('POST', '/v1/me/match/date-cancel'), { message: 'Date cancelled. EverVow will suggest another time.' }) }, 'Cancel and reschedule')),
     ];
@@ -405,7 +465,7 @@ const STAGE_PAGES = {
   },
 
   async unveiled(m) {
-    return [h('h1', {}, 'You are unveiled'), await partnerCard(),
+    return [h('h1', {}, 'You are unveiled'), flourish(), await partnerCard(),
       h('p', {}, 'You can now share contact details if you both want to. Nothing is shared for you.'),
       h('div', { class: 'actions' }, h('button', { onclick: act(() => api('POST', '/v1/me/match/relationship-mode'), { message: 'Saved. If they choose it too, you will both pause new introductions.' }) }, 'Pause introductions and see where this goes'))];
   },
@@ -413,11 +473,11 @@ const STAGE_PAGES = {
   async relationship(m) {
     const [prompts, ms] = await Promise.all([api('GET', '/v1/me/match/prompts'), api('GET', '/v1/me/milestones')]);
     return [
-      h('h1', {}, 'Together'), await partnerCard(),
+      h('h1', {}, 'Together'), flourish(), await partnerCard(),
       h('section', { class: 'panel' }, h('h2', {}, 'Something to talk about'), h('ul', {}, prompts.prompts.map((p) => h('li', {}, p)))),
       h('section', { class: 'panel' }, h('h2', {}, 'Milestones'),
         ms.milestones.length ? h('ul', {}, ms.milestones.map((x) => h('li', {},
-          `${x.kind[0].toUpperCase() + x.kind.slice(1)} — ${x.occurredOn}${x.note ? `: ${x.note}` : ''} `,
+          `${x.kind[0].toUpperCase() + x.kind.slice(1)}, ${new Date(`${x.occurredOn}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}${x.note ? ` — ${x.note}` : ''} `,
           x.confirmed ? h('span', { class: 'status-pill ok' }, 'Confirmed by you both')
             : x.proposedByYou ? h('span', { class: 'status-pill' }, 'Waiting for your partner')
               : h('button', { class: 'quiet', onclick: act(() => api('POST', `/v1/me/milestones/${x.id}/confirm`), { message: 'Milestone confirmed.' }) }, 'Confirm')))) : h('p', { class: 'muted' }, 'None yet. Your partner confirms each one.'),
@@ -437,6 +497,8 @@ const STAGE_PAGES = {
   },
 };
 
+const titleCase = (t) => String(t).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
 function planFacts(p) {
   return h('section', { class: 'panel' }, h('h2', {}, `${p.activity[0].toUpperCase() + p.activity.slice(1)} at ${p.venue}`),
     h('dl', { class: 'facts' },
@@ -446,9 +508,14 @@ function planFacts(p) {
     h('p', { class: 'muted' }, 'Arrange your own way there and back, and feel free to leave at any time.'));
 }
 
+// Emergency guidance survives any re-render of the date screen once the help button has been pressed.
+let emergencyGuidance = null;
+function guidanceNodes() {
+  return emergencyGuidance ? [h('p', { class: 'error' }, emergencyGuidance), h('p', {}, 'EverVow\'s safety team has been alerted.')] : [];
+}
 function alertBox(text) {
-  const box = document.getElementById('guidance');
-  if (box) box.replaceChildren(h('p', { class: 'error' }, text), h('p', {}, 'EverVow\'s safety team has been alerted.'));
+  emergencyGuidance = text;
+  document.getElementById('guidance')?.replaceChildren(...guidanceNodes());
 }
 
 async function partnerCard() {
@@ -506,19 +573,22 @@ async function pastPage() {
         h('h3', {}, c.firstName ?? 'A past introduction', h('span', { class: 'muted' }, ` · ${REACHED[c.reached]} · ended ${new Date(c.closedAt).toLocaleDateString()}`)),
         c.themes.length ? h('p', { class: 'muted' }, c.themes.join('. ')) : null,
         mine ? h('p', { class: 'status-pill' }, mine.status === 'waiting' ? 'Your request is waiting' : mine.status === 'reconnected' ? 'Reconnected' : mine.status === 'declined' ? 'They chose not to reconnect' : `Request ${mine.status}`) : null,
-        c.canAskForSecondChance ? h('form', { onsubmit: act(async (ev) => {
-          const r = await api('POST', `/v1/me/past-connections/${c.id}/second-chance`, { note: formData(ev.target).note || undefined });
-          toast(r.message);
-        }) },
-          h('label', { for: `n-${c.id}` }, 'A short note (optional)'),
-          h('textarea', { id: `n-${c.id}`, name: 'note', maxlength: 300 }),
-          h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Ask for a second chance'))) : null,
-        c.canLeaveFeedback ? h('form', { onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/feedback', { category: f.category, text: f.text || undefined }); }, { message: 'Thank you. Your feedback will be shared kindly.' }) },
-          h('label', { for: `fb-${c.id}` }, 'Help them with a kind reason (optional)'),
+        c.canLeaveFeedback ? h('form', { class: 'subsection', onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', '/v1/me/feedback', { category: f.category, text: f.text || undefined }); }, { message: 'Thank you. Your feedback will be shared kindly.' }) },
+          h('h3', {}, 'Share a kind reason (optional)'),
+          h('p', { class: 'muted' }, 'It helps them on their journey. Your name is never shown.'),
+          h('label', { for: `fb-${c.id}` }, 'Reason'),
           h('select', { id: `fb-${c.id}`, name: 'category' }, FEEDBACK.map(([v, l]) => h('option', { value: v }, l))),
           h('label', { for: `fbt-${c.id}` }, 'A personal note', h('span', { class: 'hint' }, 'Reviewed by our team before it is shared.')),
           h('textarea', { id: `fbt-${c.id}`, name: 'text', maxlength: 600 }),
           h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Send feedback'))) : null,
+        c.canAskForSecondChance ? h('form', { class: 'subsection', onsubmit: act(async (ev) => {
+          const r = await api('POST', `/v1/me/past-connections/${c.id}/second-chance`, { note: formData(ev.target).note || undefined });
+          toast(r.message);
+        }) },
+          h('h3', {}, 'Changed your mind?'),
+          h('label', { for: `n-${c.id}` }, 'A short note (optional)'),
+          h('textarea', { id: `n-${c.id}`, name: 'note', maxlength: 300 }),
+          h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Ask for a second chance'))) : null,
       );
     }),
   );
@@ -562,5 +632,28 @@ async function updatesPage() {
     h('p', {}, h('a', { href: '#/' }, 'Go to your journey')));
   renderNav(true);
 }
+
+// Light polling: when something changes on the other side, offer a refresh instead of replacing the page
+// under someone who may be typing a letter.
+let lastSignature = null;
+async function matchSignature() {
+  try {
+    const { match } = await api('GET', '/v1/me/match');
+    return JSON.stringify(match && [match.stage, match.letters.length, match.letters.filter((l) => l.answer).length,
+      match.decision?.status, match.date?.plan?.status, match.date?.meetingCodes]);
+  } catch { return lastSignature; }
+}
+setInterval(async () => {
+  if (document.hidden || (location.hash && location.hash !== '#/')) return;
+  const sig = await matchSignature();
+  if (lastSignature !== null && sig !== lastSignature && !document.getElementById('update-banner')) {
+    main.prepend(h('div', { id: 'update-banner', class: 'panel', role: 'status' },
+      h('span', {}, 'There is an update on your journey. '),
+      h('button', { class: 'secondary', onclick: () => render() }, 'Show it')));
+  }
+  lastSignature = sig;
+}, 15000);
+// Reset the signature whenever the journey is rendered, so the banner only appears for changes made elsewhere.
+window.addEventListener('unveiled:rendered', async () => { lastSignature = await matchSignature(); });
 
 render().catch((e) => show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e.message)));

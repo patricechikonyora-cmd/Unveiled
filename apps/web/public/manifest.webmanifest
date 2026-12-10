@@ -1,0 +1,14 @@
+{
+  "name": "Unveiled by EverVow",
+  "short_name": "Unveiled",
+  "description": "Intentional introductions, one at a time.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6e8ef",
+  "theme_color": "#f6e8ef",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

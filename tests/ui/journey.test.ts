@@ -164,7 +164,7 @@ test('two members and staff: from introduction to unveiling, through the real sc
     await p.click('button:has-text("Confirm this date")');
   }
   await amara.page.reload();
-  await amara.page.waitForSelector('text=Your meeting code');
+  await amara.page.waitForSelector('text=Your meeting words');
   await snap(amara.page, '08-date-confirmed');
   const danielCode = (await daniel.page.reload(), await daniel.page.textContent('.code'));
 
@@ -173,8 +173,8 @@ test('two members and staff: from introduction to unveiling, through the real sc
   db.sql(`UPDATE date_plans SET starts_at = now() - interval '10 minutes', ends_at = now() + interval '2 hours' WHERE match_id = '${m}';`);
   await amara.page.reload();
   await amara.page.fill('#mc', danielCode);
-  await amara.page.click('button:has-text("Check their code")');
-  await amara.page.waitForSelector('text=You confirmed their code');
+  await amara.page.click('button:has-text("Check their words")');
+  await amara.page.waitForSelector('text=You heard their words');
   await amara.page.click('button:has-text("I need help now")');
   await amara.page.waitForSelector('text=call 911');
   await snap(amara.page, '09-at-the-date');

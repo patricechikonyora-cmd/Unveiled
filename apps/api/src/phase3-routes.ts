@@ -101,11 +101,11 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
     'POST /v1/me/match/meeting-code': async (ctx) => {
       const { actor, match } = await requireMatch(ctx);
       const code = typeof ctx.body['code'] === 'string' ? ctx.body['code'] : '';
-      if (!/^[a-z0-9]{6}$/i.test(code.trim())) throw new HttpError(422, 'validation_failed', 'Codes are 6 letters and numbers.');
+      if (!/^[a-z]{3,12}\s+[a-z]{3,12}$/i.test(code.trim())) throw new HttpError(422, 'validation_failed', 'Meeting words are two words, like "moonlit promise".');
       const [row] = await q<{ confirm_meeting_code: boolean }>(`SELECT confirm_meeting_code($1, $2, $3)`, [match.match_id, actor.accountId, code]);
       send(ctx.res, 200, row!.confirm_meeting_code
         ? { confirmed: true }
-        : { confirmed: false, message: 'That code does not match. Do not continue the date if you are unsure who you are meeting; you can contact EverVow from the app.' });
+        : { confirmed: false, message: 'Those words do not match. If you are unsure who you are meeting, do not continue the date; you can contact EverVow from the app.' });
     },
 
     'POST /v1/me/match/check-in': async (ctx) => {

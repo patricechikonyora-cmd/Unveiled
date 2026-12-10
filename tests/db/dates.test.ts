@@ -53,13 +53,14 @@ test('scheduling: dates need at least 12 hours notice and a sensible length', ()
   assert.match(db.sqlError(`SELECT propose_date('${m}', '${staff}', 'Venue', 'Some address 1', 'lunch', 'Table', now() + interval '2 days', now() + interval '3 days');`), /sensible_length/);
 });
 
-test('scheduling: both confirm → scheduled with two different meeting codes', () => {
+test('scheduling: both confirm → scheduled with two different pairs of romantic meeting words', () => {
   const { a, b, m } = toScheduled();
   assert.equal(s(`SELECT stage FROM matches WHERE id = '${m}';`), 'date_scheduled');
   const codes = s(`SELECT string_agg(code, ',') FROM meeting_codes WHERE match_id = '${m}';`).split(',');
   assert.equal(codes.length, 2);
   assert.notEqual(codes[0], codes[1]);
-  for (const c of codes) assert.match(c, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.notEqual(codes[0]!.split(' ')[1], codes[1]!.split(' ')[1], 'different nouns, so they are easy to tell apart');
+  for (const c of codes) assert.match(c, /^[a-z]{3,12} [a-z]{3,12}$/);
   assert.ok(a && b);
 });
 
@@ -82,16 +83,16 @@ test('meeting codes: only work around the date, only for the other member\'s cod
   const { a, b, m } = toScheduled();
   const bCode = s(`SELECT code FROM meeting_codes WHERE match_id = '${m}' AND account_id = '${b}';`);
   const aCode = s(`SELECT code FROM meeting_codes WHERE match_id = '${m}' AND account_id = '${a}';`);
-  assert.match(db.sqlError(`SELECT confirm_meeting_code('${m}', '${a}', '${bCode}');`), /around the time of your date/);
+  assert.match(db.sqlError(`SELECT confirm_meeting_code('${m}', '${a}', '${bCode}');`), /only work around the time of your date/);
   dateIsNow(m);
   assert.equal(s(`SELECT confirm_meeting_code('${m}', '${a}', '${aCode}');`), 'f', 'your own code does not count');
-  assert.equal(s(`SELECT confirm_meeting_code('${m}', '${a}', '${bCode.toLowerCase()}');`), 't');
+  assert.equal(s(`SELECT confirm_meeting_code('${m}', '${a}', '  ${bCode.toUpperCase().replace(' ', '   ')} ');`), 't', 'case and spacing do not matter');
 });
 
 test('meeting codes: three wrong codes raise a safety alert', () => {
   const { a, m } = toScheduled();
   dateIsNow(m);
-  for (let i = 0; i < 3; i++) s(`SELECT confirm_meeting_code('${m}', '${a}', 'ZZZZZZ');`);
+  for (let i = 0; i < 3; i++) s(`SELECT confirm_meeting_code('${m}', '${a}', 'wrong words');`);
   assert.equal(s(`SELECT kind || ':' || priority FROM safety_alerts WHERE match_id = '${m}';`), 'code_mismatch:high');
 });
 

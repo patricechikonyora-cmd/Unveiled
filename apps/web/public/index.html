@@ -2,20 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Unveiled by EverVow</title>
   <meta name="description" content="Intentional introductions, one at a time.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3c-6 7-10 13-10 18a10 10 0 0 0 20 0c0-5-4-11-10-18z' fill='%23963f63'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#f6e8ef">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Unveiled">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="top">
-    <a class="brand" href="#/" aria-label="Unveiled home">Unveiled</a>
-    <nav id="nav" aria-label="Main"></nav>
+  <header class="appbar">
+    <a class="brand" href="#/" aria-label="Unveiled, your journey">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z"/></svg>
+      <span>Unveiled</span>
+    </a>
+    <div id="top-actions"></div>
   </header>
   <main id="main" tabindex="-1"></main>
+  <nav id="nav" class="tabs" aria-label="Main"></nav>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

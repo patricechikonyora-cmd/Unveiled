@@ -108,13 +108,13 @@ test('the full date journey, with privacy and least-privilege checks at each ste
   const benView = (await call('GET', '/v1/me/match', undefined, ben.token)).body.match;
   assert.equal(anaView.stage, 'date_scheduled');
   assert.equal(anaView.date.plan.venue, 'Harbor Café');
-  assert.match(anaView.date.yourMeetingCode, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.match(anaView.date.yourMeetingCode, /^[a-z]{3,12} [a-z]{3,12}$/);
   assert.notEqual(anaView.date.yourMeetingCode, benView.date.yourMeetingCode);
   assert.ok(!JSON.stringify(anaView).includes(benView.date.yourMeetingCode), 'you only ever see your own code');
 
   // At the venue: codes work only around the date time.
   db.sql(`UPDATE date_plans SET starts_at = now() - interval '5 minutes', ends_at = now() + interval '2 hours' WHERE match_id = '${matchId}';`);
-  assert.equal((await call('POST', '/v1/me/match/meeting-code', { code: 'ZZZZZZ' }, ana.token)).body.confirmed, false);
+  assert.equal((await call('POST', '/v1/me/match/meeting-code', { code: 'wrong words' }, ana.token)).body.confirmed, false);
   assert.equal((await call('POST', '/v1/me/match/meeting-code', { code: benView.date.yourMeetingCode }, ana.token)).body.confirmed, true);
   assert.equal((await call('GET', '/v1/me/match', undefined, ben.token)).body.match.date.meetingCodes.theyConfirmedYours, true);
 
