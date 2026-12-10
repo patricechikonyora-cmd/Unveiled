@@ -242,3 +242,62 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 340px) { h1 { font-size: 25px; } .hero h2 { font-size: 21px; } .row { grid-template-columns: 1fr; } }
+
+/* ---------- Heart states: still purple when there is no connection; ruby and alive during one ---------- */
+.heart:not(.red) svg { animation: none; filter: drop-shadow(0 6px 8px #260b4740); }
+.heart:not(.red) i { display: none; }
+.bigheart.calm { background: radial-gradient(ellipse, #e6d4f7, transparent 68%); }
+
+/* ---------- Connect (no active connection) ---------- */
+.connecthero { text-align: center; padding: 20px 18px; }
+.connecthero .heart { position: relative; top: auto; right: auto; margin: 4px auto; width: 135px; height: 135px; }
+.connecthero h2, .connecthero p { max-width: none; text-align: center; color: #fff; margin-left: auto; margin-right: auto; }
+.connecthero .connectcta { display: block; background: #fff; color: var(--purple); border-radius: 22px; width: 100%; font-weight: 700; margin-top: 12px; padding: 12px; text-decoration: none; }
+.availability { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; padding: 12px 0; color: var(--ink); font-weight: 400; }
+.availability b, .availability small { display: block; }
+.availability small { color: var(--muted); font-size: 12px; }
+.switch { width: 46px; height: 26px; border-radius: 20px; background: #a69aaf; padding: 3px; display: flex; flex-shrink: 0; }
+.switch.on { background: #7134a7; justify-content: flex-end; }
+.switch i { width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+
+/* ---------- Pulse ---------- */
+.pulse-tabs { display: flex; gap: 4px; background: #eae0f4; border-radius: 24px; padding: 4px; margin: 4px 0 16px; }
+.pulse-tabs a, .pulse-tabs button { flex: 1; border-radius: 20px; color: var(--purple); font-weight: 700; font-size: 13px; text-align: center; text-decoration: none; min-height: 40px; display: grid; place-items: center; }
+.pulse-tabs .on, .pulse-tabs [aria-current="page"], .pulse-tabs [aria-pressed="true"] { background: #572380; color: #fff; }
+.pulsehero { background: radial-gradient(ellipse at 100% 0%, #9954c3, transparent 65%), linear-gradient(135deg, #311344, #60288c); color: #fff; border-radius: 25px; padding: 20px; margin: 12px 0 18px; }
+.pulsehero h1, .pulsehero p, .pulsehero .eyebrow { color: #fff; }
+.pulsehero.center { text-align: center; }
+.pulsewave { width: 100%; height: 60px; filter: drop-shadow(0 0 6px #d691ff); display: block; }
+.pulsewave path { animation: pulseflow 2s ease-in-out infinite; }
+@keyframes pulseflow { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
+.moodgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.mood { border: 2px solid transparent; border-radius: 15px; padding: 9px 2px; font-size: 11px; font-weight: 700; color: #382344; min-height: 76px; background: var(--mood-bg, #e5d3f8); }
+.mood span { display: block; font-size: 25px; }
+.mood[aria-pressed="true"] { border-color: #7936ab; }
+.m-happy { --mood-bg: #f8e4b2; } .m-reflective { --mood-bg: #e5d3f8; } .m-talkative { --mood-bg: #d4e5fc; } .m-hopeful { --mood-bg: #d8eadf; }
+.m-relaxed { --mood-bg: #f6dfc6; } .m-inspired { --mood-bg: #f5d5e6; } .m-playful { --mood-bg: #f7d8d7; } .m-curious { --mood-bg: #dedaf5; }
+.pulseperson { background: #fff; border: 1px solid #e3d6ec; border-radius: 19px; padding: 13px; margin: 10px 0; }
+.pulserow { display: flex; align-items: center; gap: 10px; }
+.pulserow > div:nth-child(2) { flex: 1; min-width: 0; }
+.pulseavatar { width: 45px; height: 45px; border-radius: 50%; display: grid; place-items: center; color: #51257b; font-weight: 750; font-size: 20px; flex: none; background: var(--mood-bg, #e6d2f8); }
+.pulsemini { border: 1px solid #c9aadd; border-radius: 18px; padding: 8px 12px; background: #f0e4fa; color: #652599; font-weight: 700; font-size: 12px; text-decoration: none; min-height: 40px; }
+.pulseperson small { color: #386b51; }
+.pulsetimer { display: flex; justify-content: space-between; background: #eee2f8; color: var(--purple); border-radius: 15px; padding: 13px; font-weight: 700; margin: 10px 0; }
+.pulseprompt { background: linear-gradient(130deg, #f3d5e5, #fae6c6); border-radius: 20px; padding: 17px; margin: 15px 0; color: #6d2d53; }
+.pulseprompt h2 { font: 600 23px/1.2 var(--serif); color: #6d2d53; letter-spacing: 0; }
+.pulseprompt .eyebrow { color: #7d2d55; }
+.pulsebubble { background: #e9d9f7; border-radius: 18px 18px 18px 4px; padding: 13px; margin: 10px 0; max-width: 88%; overflow-wrap: anywhere; }
+.pulsebubble.mine { background: #652899; color: #fff; margin-left: auto; border-radius: 18px 18px 4px 18px; }
+.pulsebubble small { display: block; font-size: 11px; opacity: .7; margin-top: 3px; }
+.pulsewarn { background: #fff0d9; color: #70451e; padding: 12px; border-radius: 15px; margin: 10px 0; }
+.pulseduo { display: flex; justify-content: center; align-items: center; gap: 20px; height: 145px; background: radial-gradient(ellipse, #e9cffb, transparent 70%); color: var(--purple); font-size: 22px; }
+.pulseduo .pulseavatar { width: 74px; height: 74px; font-size: 30px; }
+.pulseentry { display: block; background: linear-gradient(135deg, #e5d2f9, #f7dce7); border: 1px solid #d9c3e8; border-radius: 20px; padding: 16px; text-align: left; width: 100%; margin: 14px 0; color: var(--purple); text-decoration: none; font-weight: 400; }
+.pulseentry b { display: block; font-size: 18px; }
+.pulseentry small { color: var(--muted); }
+.pulseentry .pulsewave { height: 35px; }
+.pulse-note { font-size: 11px; color: var(--muted); }
+.compose { display: flex; gap: 8px; align-items: center; }
+.compose input { flex: 1; margin: 0; }
+.closed-card { background: #f3ecfa; border: 1px solid #dbc8e9; border-radius: 19px; padding: 15px; margin: 12px 0; }
+@media (prefers-reduced-motion: reduce) { .pulsewave path { animation: none; } }

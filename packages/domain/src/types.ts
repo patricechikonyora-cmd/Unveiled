@@ -3,7 +3,7 @@
 export const ACCOUNT_STATUSES = ['pending_verification', 'active', 'paused', 'suspended', 'deleted'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
-export const ROLES = ['member', 'scheduler', 'moderator', 'verifier', 'safety', 'admin', 'weddings'] as const;
+export const ROLES = ['member', 'scheduler', 'moderator', 'verifier', 'safety', 'admin', 'weddings', 'content'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const MATCH_STAGES = [

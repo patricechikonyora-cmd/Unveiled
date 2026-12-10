@@ -71,7 +71,7 @@ test('discovery answers stay private until shared, and only a mutually accepted 
 
   const d = await call('GET', '/v1/me/discovery', undefined, ada.token);
   assert.equal(d.body.rooms.length, 8);
-  assert.equal(d.body.rooms.flatMap((r: { questions: unknown[] }) => r.questions).length, 24);
+  assert.equal(d.body.rooms.flatMap((r: { questions: unknown[] }) => r.questions).length, 40);
   assert.equal(d.body.shareWithMatch, false);
 
   assert.equal((await call('PUT', '/v1/me/discovery/answers/values.quality', { choice: 9 }, ada.token)).status, 422);

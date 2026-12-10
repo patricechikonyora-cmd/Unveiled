@@ -5,10 +5,9 @@
 //  - Private text (reflections, letters, Haven entries, messages) is never logged or audited by content.
 //  - Haven entries are never joined with discovery, matching or notifications.
 
-import {
-  DISCOVERY_QUESTIONS, DISCOVERY_ROOMS, POLLS, POLL_MIN_RESPONSES, WRITING_KINDS, HAVEN_KINDS,
-} from '../../../packages/domain/src/index.ts';
-import { screenLetter } from '../../../packages/validation/src/index.ts';
+import { POLLS, POLL_MIN_RESPONSES, WRITING_KINDS, HAVEN_KINDS } from '../../../packages/domain/src/index.ts';
+import { discoveryFor } from './content-routes.ts';
+import { hasMoneyRequest, MONEY_MESSAGE } from '../../../packages/validation/src/index.ts';
 import type { RouteHelpers, Handler } from './route-types.ts';
 import { HttpError } from './route-types.ts';
 
@@ -46,23 +45,25 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
 
     'GET /v1/me/discovery': async (ctx) => {
       const a = await requireActor(ctx);
+      const rooms = await discoveryFor(h, a.accountId);
+      const known = new Set(rooms.flatMap((r) => r.questions.map((x) => x.key)));
       const answers = await q<{ question_key: string; choice: number; shared: boolean }>(
         `SELECT question_key, choice, shared FROM discovery_answers WHERE account_id = $1 ORDER BY answered_at`, [a.accountId]);
       const [s] = await q<{ share_with_match: boolean }>(`SELECT share_with_match FROM discovery_settings WHERE account_id = $1`, [a.accountId]);
       send(ctx.res, 200, {
-        rooms: DISCOVERY_ROOMS,
-        answers: answers.filter((x) => DISCOVERY_QUESTIONS.has(x.question_key))
-          .map((x) => ({ questionKey: x.question_key, choice: x.choice, shared: x.shared })),
+        rooms,
+        answers: answers.filter((x) => known.has(x.question_key)).map((x) => ({ questionKey: x.question_key, choice: x.choice, shared: x.shared })),
         shareWithMatch: s?.share_with_match ?? false,
       });
     },
 
     'PUT /v1/me/discovery/answers/:key': async (ctx) => {
       const a = await requireActor(ctx);
-      const question = DISCOVERY_QUESTIONS.get(ctx.params['key'] ?? '');
-      if (!question) throw new HttpError(404, 'not_found', 'That question does not exist.');
+      const [row] = await q<{ key: string; body: { choices: string[]; insight: string } }>(
+        `SELECT key, body FROM content_items WHERE kind = 'discovery_question' AND status = 'published' AND key = $1`, [ctx.params['key'] ?? '']);
+      if (!row) throw new HttpError(404, 'not_found', 'That question does not exist.');
       const choice = Number(ctx.body['choice']);
-      if (!Number.isInteger(choice) || choice < 0 || choice >= question.choices.length) {
+      if (!Number.isInteger(choice) || choice < 0 || choice >= row.body.choices.length) {
         throw new HttpError(422, 'validation_failed', 'Choose one of the answers.');
       }
       // Changing an answer un-shares it, so a member never shares something they have not reviewed.
@@ -70,8 +71,8 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
                ON CONFLICT (account_id, question_key) DO UPDATE
                  SET choice = EXCLUDED.choice, answered_at = now(),
                      shared = discovery_answers.shared AND discovery_answers.choice = EXCLUDED.choice
-               RETURNING question_key`, [a.accountId, question.key, choice]);
-      send(ctx.res, 200, { saved: true, insight: question.insight });
+               RETURNING question_key`, [a.accountId, row.key, choice]);
+      send(ctx.res, 200, { saved: true, insight: row.body.insight });
     },
 
     'DELETE /v1/me/discovery/answers/:key': async (ctx) => {
@@ -83,7 +84,7 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
     /** Replace sharing choices as a whole: which answers, and whether sharing is on at all. */
     'PUT /v1/me/discovery/sharing': async (ctx) => {
       const a = await requireActor(ctx);
-      const keys = Array.isArray(ctx.body['shared']) ? ctx.body['shared'].filter((k): k is string => typeof k === 'string' && DISCOVERY_QUESTIONS.has(k)) : [];
+      const keys = Array.isArray(ctx.body['shared']) ? ctx.body['shared'].filter((k): k is string => typeof k === 'string' && /^[a-z0-9_.]{2,60}$/.test(k)) : [];
       const on = ctx.body['shareWithMatch'] === true;
       await q(`UPDATE discovery_answers SET shared = (question_key = ANY($2::text[])) WHERE account_id = $1 RETURNING question_key`,
         [a.accountId, `{${keys.join(',')}}`]);
@@ -100,17 +101,33 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
         send(ctx.res, 200, { available: false, shared: [] });
         return;
       }
-      const rows = await q<{ question_key: string; choice: number }>(
-        `SELECT d.question_key, d.choice FROM discovery_answers d
+      const rows = await q<{ text: string; choices: string[]; choice: number; room: string }>(
+        `SELECT c.body ->> 'text' AS text, ARRAY(SELECT jsonb_array_elements_text(c.body -> 'choices')) AS choices, d.choice, r.name AS room
+           FROM discovery_answers d
            JOIN discovery_settings s ON s.account_id = d.account_id AND s.share_with_match
-          WHERE d.account_id = $1 AND d.shared ORDER BY d.question_key`, [match.other_id]);
+           JOIN content_items c ON c.kind = 'discovery_question' AND c.key = d.question_key
+           JOIN discovery_rooms r ON r.id = c.room
+          WHERE d.account_id = $1 AND d.shared ORDER BY r.sort_order, c.sort_order`, [match.other_id]);
       send(ctx.res, 200, {
         available: true,
-        shared: rows.flatMap((r) => {
-          const x = DISCOVERY_QUESTIONS.get(r.question_key);
-          const room = x && DISCOVERY_ROOMS.find((rm) => rm.id === x.room);
-          return x && room && x.choices[r.choice] ? [{ room: room.name, question: x.text, answer: x.choices[r.choice] }] : [];
-        }),
+        shared: rows.flatMap((r) => (r.choices[r.choice] ? [{ room: r.room, question: r.text, answer: r.choices[r.choice] }] : [])),
+      });
+    },
+
+    // ---- Editable values and must-haves (read back what the member saved) ----
+
+    'GET /v1/me/matching': async (ctx) => {
+      const a = await requireActor(ctx);
+      const [prefs] = await q<{ age_min: number; age_max: number }>(`SELECT age_min, age_max FROM match_preferences WHERE account_id = $1`, [a.accountId]);
+      const attributes = await q<{ key: string; value: string }>(`SELECT key, value FROM member_attributes WHERE account_id = $1`, [a.accountId]);
+      const nonNeg = await q<{ key: string; value: string[] }>(`SELECT key, value FROM non_negotiables WHERE account_id = $1`, [a.accountId]);
+      const answers = await q<{ question_key: string; dimension: string; value: number; importance: number }>(
+        `SELECT question_key, dimension, value, importance FROM compatibility_answers WHERE account_id = $1`, [a.accountId]);
+      send(ctx.res, 200, {
+        ageMin: prefs?.age_min ?? null, ageMax: prefs?.age_max ?? null,
+        attributes: Object.fromEntries(attributes.map((x) => [x.key, x.value])),
+        nonNegotiables: Object.fromEntries(nonNeg.map((x) => [x.key, x.value])),
+        answers: answers.map((x) => ({ questionKey: x.question_key, dimension: x.dimension, value: Number(x.value), importance: Number(x.importance) })),
       });
     },
 
@@ -218,10 +235,9 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
     'POST /v1/me/match/messages': async (ctx) => {
       const actor = await requireActor(ctx);
       const body = text(ctx.body['body'], 'message', 2000);
-      // Contact details are allowed now (both chose to be unveiled), but money requests are still blocked.
-      const screened = screenLetter(body, 2000);
-      const money = screened.ok ? undefined : screened.errors.find((m) => m.startsWith('Requests involving money'));
-      if (money) throw new HttpError(422, 'screened', money);
+      // After a mutual unveiling, these two members may exchange contact details voluntarily — only with each
+      // other (send_message checks both grants). Money requests are still blocked.
+      if (hasMoneyRequest(body)) throw new HttpError(422, 'screened', MONEY_MESSAGE);
       const [row] = await q<{ send_message: string }>(`SELECT send_message($1, $2)`, [actor.accountId, body]);
       send(ctx.res, 201, { id: row!.send_message });
     },

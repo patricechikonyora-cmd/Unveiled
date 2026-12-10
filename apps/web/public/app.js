@@ -53,16 +53,19 @@ function heart(red) {
 const bigHeart = (red = true) => h('div', { class: `bigheart${red ? '' : ' calm'}` }, heart(red));
 
 async function api(method, path, body) {
+  const headers = body !== undefined ? { 'content-type': 'application/json' } : {};
+  // Tell the server which connection this screen was showing, so a stale tap can never act on a different one.
+  if (method !== 'GET' && ctxCache?.match?.matchId && /^\/v1\/me\/(match\/|block)/.test(path)) headers['x-match-id'] = ctxCache.match.matchId;
   const res = await fetch(path, {
-    method, credentials: 'same-origin',
-    headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+    method, credentials: 'same-origin', headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    const err = new Error(data?.details?.join(' ') || data?.message || 'Something went wrong.');
+    const err = new Error(data?.error === 'identity_protected' ? data.message : data?.details?.join(' ') || data?.message || 'Something went wrong.');
     err.status = res.status;
+    err.code = data?.error;
     throw err;
   }
   return data;
@@ -86,7 +89,8 @@ function act(fn, { then = render, go, message } = {}) {
       if (go) navigate(go); else await then();
     } catch (e) {
       toast(e.message);
-      if (e.status === 401) await render();
+      // The connection changed elsewhere (another device, or the other member): show the truth straight away.
+      if (e.status === 401 || e.code === 'stale_match' || e.code === 'no_active_match') await render();
     } finally {
       if (btn && 'disabled' in btn) btn.disabled = false;
     }
@@ -158,7 +162,8 @@ async function renderShell(signedIn, matched) {
   if (!signedIn) { nav.replaceChildren(); top.replaceChildren(); return; }
   let unread = 0;
   try { unread = (await api('GET', '/v1/me/notifications')).notifications.filter((n) => !n.read).length; } catch { /* ignore */ }
-  const here = (location.hash || '#/').split('/')[1] || '';
+  const route = (location.hash || '#/').split('/')[1] || '';
+  const here = ['pulse', 'closed', 'how'].includes(route) ? 'connect' : route;
   const tabs = [['', 'Home', 'home'], ['connect', 'Connect', 'connect'], ['explore', 'Explore', 'explore'], ['journey', 'Journey', 'journey'], ['you', 'You', 'you']];
   nav.replaceChildren(...tabs.map(([path, label, key]) => h('a', {
     href: `#/${path}`, class: key === 'connect' && matched ? 'glow' : false, 'aria-current': here === path ? 'page' : false,
@@ -178,6 +183,7 @@ const ROUTES = {
   journal: journalPage, human: humanPage, help: helpPage,
   past: pastPage, matchmaking: matchmakingPage, profile: profileEditPage, privacy: privacyPage, safety: safetyPage,
   updates: updatesPage, messages: messagesPage, leave: leavePage,
+  pulse: pulsePage, closed: closedPage, how: howPage,
 };
 
 let ctxCache = null;
@@ -185,12 +191,13 @@ async function render() {
   stopBreathing();
   let me = null;
   try { me = await api('GET', '/v1/me'); } catch (e) { if (e.status !== 401) throw e; }
-  if (!me) { await renderShell(false); return authPage(); }
+  if (!me) { stopLive(); await renderShell(false); return authPage(); }
   let profile = null;
   try { profile = await api('GET', '/v1/me/profile'); } catch (e) { if (e.status !== 404) throw e; }
   if (!profile) { await renderShell(false); return onboardingPage(); }
   const { match } = await api('GET', '/v1/me/match');
   ctxCache = { me, profile, match };
+  startLive();
   await renderShell(true, Boolean(match));
   const [, route = '', ...params] = (location.hash || '#/').split('/');
   const page = ROUTES[route] ?? homePage;
@@ -246,8 +253,10 @@ const FAITHS = ['christian', 'muslim', 'jewish', 'hindu', 'buddhist', 'sikh', 's
 const scale = (name, labels, checkedIndex) => h('div', { class: 'scale', role: 'radiogroup' },
   labels.map((l, i) => h('label', {}, h('input', { type: 'radio', name, value: i + 1, required: true, checked: i === checkedIndex }), h('span', {}, l))));
 
-function profileForm(existing, { submitLabel, then, matching = true }) {
+function profileForm(existing, { submitLabel, then, matching = true, prefs = null }) {
   const p = existing ?? {};
+  const saved = prefs ?? {};
+  const answerOf = (key) => saved.answers?.find((a) => a.questionKey === key);
   const sel = (v, cur) => (v === cur ? true : false);
   return h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
@@ -281,18 +290,18 @@ function profileForm(existing, { submitLabel, then, matching = true }) {
     (() => { const t = h('textarea', { id: 'ab', name: 'about', maxlength: 2000 }); t.value = p.about ?? ''; return t; })(),
     !matching ? null : [h('h2', {}, 'What matters to you'),
     h('p', { class: 'muted' }, 'We compare answers in both directions and only introduce people who suit each other.'),
-    QUESTIONS.map(([key, , text]) => h('fieldset', {}, h('legend', {}, text), scale(key, AGREE, 2),
-      h('p', { class: 'muted' }, 'How much does this matter to you?'), scale(`${key}_imp`, IMPORTANCE, 1))),
+    QUESTIONS.map(([key, , text]) => h('fieldset', {}, h('legend', {}, text), scale(key, AGREE, (answerOf(key)?.value ?? 3) - 1),
+      h('p', { class: 'muted' }, 'How much does this matter to you?'), scale(`${key}_imp`, IMPORTANCE, (answerOf(key)?.importance ?? 2) - 1))),
     h('h2', {}, 'Your must-haves'),
     h('label', { for: 'f' }, 'My faith'),
-    h('select', { id: 'f', name: 'faith' }, FAITHS.map((f) => h('option', { value: f }, titleCase(f)))),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'faith_required' }), 'Only introduce me to people who share my faith'),
+    h('select', { id: 'f', name: 'faith' }, FAITHS.map((f) => h('option', { value: f, selected: saved.attributes?.faith === f }, titleCase(f)))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'faith_required', checked: Boolean(saved.nonNegotiables?.faith) }), 'Only introduce me to people who share my faith'),
     h('label', { for: 'wc' }, 'Do you want children?'),
-    h('select', { id: 'wc', name: 'wants_children' }, h('option', { value: 'yes' }, 'Yes'), h('option', { value: 'no' }, 'No'), h('option', { value: 'open' }, 'Open to it')),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'children_required' }), 'Only introduce me to people who answered the same'),
+    h('select', { id: 'wc', name: 'wants_children' }, [['yes', 'Yes'], ['no', 'No'], ['open', 'Open to it']].map(([v, l]) => h('option', { value: v, selected: saved.attributes?.wants_children === v }, l))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'children_required', checked: Boolean(saved.nonNegotiables?.wants_children) }), 'Only introduce me to people who answered the same'),
     h('div', { class: 'row' },
-      h('div', {}, h('label', { for: 'amin' }, 'Age from'), h('input', { id: 'amin', name: 'ageMin', type: 'text', inputmode: 'numeric', value: '25', required: true })),
-      h('div', {}, h('label', { for: 'amax' }, 'Age to'), h('input', { id: 'amax', name: 'ageMax', type: 'text', inputmode: 'numeric', value: '40', required: true })))],
+      h('div', {}, h('label', { for: 'amin' }, 'Age from'), h('input', { id: 'amin', name: 'ageMin', type: 'text', inputmode: 'numeric', value: String(saved.ageMin ?? 25), required: true })),
+      h('div', {}, h('label', { for: 'amax' }, 'Age to'), h('input', { id: 'amax', name: 'ageMax', type: 'text', inputmode: 'numeric', value: String(saved.ageMax ?? 40), required: true })))],
     h('button', { type: 'submit', class: 'primary' }, submitLabel));
 }
 
@@ -301,9 +310,12 @@ function onboardingPage() {
     h('p', {}, 'About five minutes. No photos to judge, no profiles to browse.'),
     profileForm(null, { submitLabel: 'Save my profile', then: '#/' }));
 }
-function profileEditPage({ profile }) {
-  show(back('#/matchmaking'), h('h1', {}, 'Your profile'), profileForm(profile, { submitLabel: 'Save changes', then: '#/matchmaking', matching: false }),
-    h('p', { class: 'muted' }, 'To change your values questionnaire or must-haves, contact EverVow.'));
+async function profileEditPage({ profile, match }) {
+  const prefs = await api('GET', '/v1/me/matching');
+  show(back('#/connect'), h('h1', {}, 'Your intentions.'),
+    h('p', {}, 'Update your profile, values and must-haves at any time.'),
+    match ? h('p', { class: 'muted' }, 'Changes apply to future introductions, not your current connection.') : null,
+    profileForm(profile, { submitLabel: 'Save my intentions', then: '#/connect', prefs }));
 }
 
 // ---------- home ----------
@@ -313,14 +325,21 @@ const DAILY = [
   'When do you feel most like yourself?', 'What did love look like in the home you grew up in?', 'What are you hoping to give a partner?',
   'What small kindness meant the most to you this week?',
 ];
-const dailyPrompt = () => DAILY[Math.floor(Date.now() / 86_400_000) % DAILY.length];
+// Today's rotating content comes from the Content Studio; the built-in list is only a fallback.
+let today = null;
+async function loadToday() {
+  if (today?.day === new Date().toDateString()) return today;
+  try { today = { day: new Date().toDateString(), ...(await api('GET', '/v1/me/content/today')) }; } catch { today = null; }
+  return today;
+}
+const dailyPrompt = () => today?.dailyPrompt ?? DAILY[Math.floor(Date.now() / 86_400_000) % DAILY.length];
 function greeting() {
   const hr = new Date().getHours();
   return hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
 }
 
 async function homePage({ me, profile, match }) {
-  const status = await api('GET', '/v1/me/matching/status');
+  const [status] = await Promise.all([api('GET', '/v1/me/matching/status'), loadToday()]);
   const verifying = me.status === 'pending_verification';
   const eyebrow = match ? `✦ ${STAGE_TITLE[match.stage] ?? 'Your connection'}`
     : verifying ? 'Verifying your identity' : status.paused ? 'Matchmaking paused' : '● Matchmaking active';
@@ -340,7 +359,8 @@ async function homePage({ me, profile, match }) {
     h('a', { class: 'daily', href: '#/reflection' }, h('span', { class: 'eyebrow' }, 'A moment for you · 2 min'), h('h2', {}, dailyPrompt()), h('small', {}, 'Discover yourself →')),
     h('h2', {}, 'Explore your world'),
     h('div', { class: 'scroll' }, exploreTiles()),
-    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'));
+    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'),
+    pulseEntry());
 }
 
 // ---------- connect: your current connection ----------
@@ -356,27 +376,58 @@ async function connectPage(c) {
   const nodes = await STAGE_PAGES[match.stage](match, c);
   if (nodes.moment) return show(...nodes); // a sealed envelope: nothing else on screen until it is opened
   const shared = match.stage === 'offered' ? null : await partnerShared();
-  show(...nodes, shared, match.letters?.length && match.stage !== 'love_letters' ? lettersHistory(match) : null, leaveLink(match));
+  show(connectTabs('connect'), ...nodes, shared, match.letters?.length && match.stage !== 'love_letters' ? lettersHistory(match) : null,
+    leaveLink(match), pulseEntry());
+}
+
+const connectTabs = (on) => h('nav', { class: 'pulse-tabs', 'aria-label': 'Connect' },
+  h('a', { href: '#/connect', 'aria-current': on === 'connect' ? 'page' : false }, 'My connection'),
+  h('a', { href: '#/pulse', 'aria-current': on === 'pulse' ? 'page' : false }, '⌁ Pulse'));
+
+function closedPage() {
+  show(bigHeart(false), h('h1', { class: 'center' }, 'Every chapter matters.'),
+    h('p', { class: 'center' }, 'Your connection has closed. You are free for a new introduction whenever you are ready.'),
+    havenLink(), link('#/connect', 'Return to matchmaking'), link('#/past', 'Past connections', 'secondary'), link('#/', 'Return home', 'secondary'));
+}
+
+function howPage() {
+  show(back('#/connect'), h('h1', {}, 'Beyond appearances.'), h('p', {}, 'One intentional introduction at a time.'),
+    h('ol', { class: 'plain-list' }, ['Receive a compatible introduction', 'Exchange three questions each in love letters', 'Independently agree to a blind date',
+      'Meet in person, safely', 'Unveil each other after a mutual yes', 'Grow together'].map((x) => h('li', { class: 'card' }, h('b', {}, x)))),
+    link('#/connect', 'Back to Connect'));
 }
 
 async function waitingPage({ me, profile }) {
-  const [status, fb] = await Promise.all([api('GET', '/v1/me/matching/status'), api('GET', '/v1/me/feedback')]);
+  const [status, fb, notes] = await Promise.all([api('GET', '/v1/me/matching/status'), api('GET', '/v1/me/feedback'), api('GET', '/v1/me/notifications')]);
   const verifying = me.status === 'pending_verification';
+  const justClosed = notes.notifications.find((n) => !n.read && n.kind === 'match_closed');
+  const paused = status.paused;
   show(
-    bigHeart(false),
-    h('h1', { class: 'center' }, verifying ? `Welcome, ${profile.firstName}` : 'Something worth waiting for.'),
-    h('p', { class: 'center' }, verifying ? 'We are checking your identity. This keeps everyone on Unveiled safe, and usually takes a day.'
-      : 'One intentional introduction at a time. No profiles to browse.'),
-    h('div', { class: 'chips' },
-      h('span', { class: `pill${status.paused ? '' : ' ok'}` }, status.paused ? 'Matchmaking paused' : 'Matchmaking on'),
-      h('span', { class: 'pill ok' }, 'Profile complete'), h('span', { class: 'pill' }, profile.city)),
-    status.pausedByYou || status.coolingOffUntil
-      ? h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Matchmaking resumed.' }) }, 'Resume matchmaking')
-      : h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/pause'), { message: 'Matchmaking paused. Resume any time.' }) }, 'Pause matchmaking'),
-    link('#/rooms', 'Discover yourself while you wait'),
+    connectTabs('connect'),
+    justClosed ? h('div', { class: 'closed-card', role: 'status' }, h('b', {}, 'Your last connection has closed.'), h('p', {}, 'Your heart is free for a new introduction.'),
+      h('button', { class: 'inline', onclick: act(() => api('POST', '/v1/me/notifications/read')) }, 'Okay')) : null,
+    h('h1', {}, 'Connect.'), h('p', {}, 'Something meaningful begins here.'),
+    h('section', { class: 'hero connecthero', 'aria-label': 'Your matchmaking' },
+      h('span', { class: 'eyebrow' }, verifying ? 'Verifying your identity' : paused ? 'Matchmaking paused' : 'Open to connections'),
+      heart(false),
+      h('h2', {}, verifying ? `Welcome, ${profile.firstName}.` : paused ? 'Take your time.' : 'Your connection is on its way.'),
+      h('p', {}, verifying ? 'We are checking your identity. This keeps everyone safe and usually takes a day.'
+        : paused ? 'Resume whenever you feel ready.' : 'We look for someone who aligns with your intentions.'),
+      h('a', { class: 'connectcta', href: '#/profile' }, 'My connection preferences')),
+    h('button', { class: 'availability', role: 'switch', 'aria-checked': String(!paused), onclick: act(() => api('POST', paused ? '/v1/me/matching/resume' : '/v1/me/matching/pause'),
+      { message: paused ? 'Matchmaking resumed.' : 'Matchmaking paused. Resume any time.' }) },
+      h('span', {}, h('b', {}, 'Available to connect'), h('small', {}, paused ? 'Currently paused' : 'You are open to introductions')),
+      h('span', { class: `switch${paused ? '' : ' on'}`, 'aria-hidden': 'true' }, h('i'))),
+    h('h2', {}, 'Your connection space'),
+    h('div', { class: 'grid' },
+      tile('♡', 'My intentions', 'What I am looking for', '#/profile', 0),
+      tile('✺', 'Discovery profile', 'What makes me, me', '#/report', 2),
+      tile('∞', 'Second Chance', 'Past connections', '#/past', 3),
+      tile('✧', 'How it works', 'The Unveiled journey', '#/how', 1)),
     fb.feedback.length ? h('section', {}, h('h2', {}, 'Kind words from a past introduction'),
       fb.feedback.map((f) => card(h('p', {}, f.message), f.note ? h('p', { class: 'letter' }, f.note) : null))) : null,
-    havenLink());
+    havenLink(),
+    pulseEntry());
 }
 
 const respondBy = (m) => (m.respondBy ? h('p', { class: 'muted center' }, `Please respond by ${when(m.respondBy)}.`) : null);
@@ -402,16 +453,22 @@ async function partnerShared() {
   } catch { return null; }
 }
 
+/** "No", "Not now" and "Decline" end the connection for both members straight away. No reason is needed. */
+const declineButton = (label) => [
+  h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { go: '#/closed' }) }, label),
+  h('p', { class: 'muted center' }, 'Choosing this closes the connection for you both. No reason needed.'),
+];
+
 function decisionBlock(m, { title, sub, yes, no }) {
   const d = m.decision;
   if (d?.own) {
-    return [bigHeart(d.own === 'yes'), h('h1', { class: 'center' }, d.own === 'yes' ? 'One beautiful possibility.' : 'Thank you for being honest.'),
-      h('p', { class: 'center' }, d.own === 'yes' ? 'You said yes. Your match is making their own choice.' : 'You said no. We will close this connection kindly.')];
+    return [bigHeart(), h('h1', { class: 'center' }, 'One beautiful possibility.'),
+      h('p', { class: 'center' }, 'You said yes. Your match is making their own choice.')];
   }
   return [bigHeart(), h('h1', { class: 'center' }, title), h('p', { class: 'center' }, sub),
     d?.otherInterested ? card(h('b', {}, '♥ Your match would like to meet you.'), h('p', {}, 'No pressure — only what feels right for you.')) : null,
     h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
-    h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { message: 'Saved.' }) }, no),
+    declineButton(no),
     respondBy(m)];
 }
 
@@ -434,7 +491,7 @@ const STAGE_PAGES = {
       h('p', { class: 'center' }, 'Their name and photos stay private until after your first date.'),
       ...whyMatched(m),
       h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, 'Accept introduction'),
-      h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'no' }), { message: 'Saved.' }) }, 'Not this time'),
+      declineButton('Not now'),
       respondBy(m)];
   },
 
@@ -528,6 +585,8 @@ const STAGE_PAGES = {
 
   async date_scheduled(m) {
     const d = m.date;
+    await loadToday();
+    const DATE_PROMPTS = today?.datePrompts?.length ? today.datePrompts : DEFAULT_DATE_PROMPTS;
     return [
       h('span', { class: 'eyebrow' }, 'Your date is confirmed'), h('h1', {}, 'Your first date awaits.'), planCard(d.plan),
       card(h('h2', { class: 'center' }, 'Your meeting words'), h('p', { class: 'center' }, 'Say them to each other when you meet.'),
@@ -601,7 +660,7 @@ const STAGE_PAGES = {
   },
 };
 
-const DATE_PROMPTS = ['What are you looking forward to this year?', 'What is one of your happiest memories?', 'What would your ideal Sunday look like?', 'Who has shaped you the most?'];
+const DEFAULT_DATE_PROMPTS = ['What are you looking forward to this year?', 'What is one of your happiest memories?', 'What would your ideal Sunday look like?', 'Who has shaped you the most?'];
 
 function planCard(p) {
   return card(h('b', {}, `${titleCase(p.activity)} at ${p.venue}`),
@@ -777,6 +836,7 @@ async function sharingPage() {
 }
 
 async function reflectionPage() {
+  await loadToday();
   const prompt = dailyPrompt();
   const { writings } = await api('GET', '/v1/me/writings');
   const past = writings.filter((w) => w.kind === 'daily_reflection').slice(0, 5);
@@ -803,20 +863,22 @@ async function lettersPage() {
     writings.filter((w) => w.kind === 'future_letter').map((w) => writingCard(w)));
 }
 
-const LAB = {
+const DEFAULT_LAB = {
   scenario: 'Your partner wants to save for a home, but you want to travel. What would you do?',
   choices: ['Plan for both', 'Prioritise saving', 'Prioritise travel', 'Discuss what each goal means'],
   guidance: 'Talk about why each goal matters to each of you, then build a shared plan that makes room for both.',
 };
-function labPage() {
+async function labPage() {
+  await loadToday();
+  const LAB = today?.lab ?? DEFAULT_LAB;
   const guide = h('div');
   const opts = LAB.choices.map((c) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
     opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
     guide.replaceChildren(card(h('b', {}, 'A thought'), h('p', {}, LAB.guidance)));
   } }, c));
-  show(back('#/explore'), h('span', { class: 'eyebrow' }, 'Relationship Lab'), h('h1', {}, 'Different dreams. One future.'),
+  show(back('#/explore'), h('span', { class: 'eyebrow' }, 'Relationship Lab'), h('h1', {}, 'Grow in love.'),
     card(h('p', {}, LAB.scenario)), h('div', { role: 'group', 'aria-label': 'Your answer' }, opts), guide,
-    h('p', { class: 'muted' }, 'There is no right answer, and nothing here is saved.'));
+    h('p', { class: 'muted' }, 'There is no right answer, and nothing here is saved. A new scenario appears each day.'));
 }
 
 async function pollPage() {
@@ -943,11 +1005,20 @@ function humanPage() {
     link('#/help', 'Find professional or crisis support', 'primary teal'));
 }
 
-function helpPage() {
+async function helpPage({ profile }, chosen) {
+  const country = (chosen ?? profile?.countryCode ?? 'US').toUpperCase();
+  let data = null;
+  try { data = await api('GET', `/v1/support-resources?country=${encodeURIComponent(country)}`); } catch { /* show the fallback below */ }
+  const resources = data?.resources ?? [{ name: 'Find a Helpline', contact: 'Free, confidential helplines in your country', url: 'https://findahelpline.com/', emergency: 'your local emergency number', country: '*' }];
+  const local = resources.find((r) => r.country !== '*');
+  const NAMES = { US: 'United States', CA: 'Canada', GB: 'United Kingdom', IE: 'Ireland', AU: 'Australia', NZ: 'New Zealand', ZA: 'South Africa' };
   show(back('#/haven'), h('h1', {}, 'Real people can help.'),
-    h('div', { class: 'card warm' }, h('b', {}, 'If you are in danger or cannot stay safe, call your local emergency number now'), h('p', {}, '911 in the US and Canada · 999 in the UK.')),
-    card(h('b', {}, 'United States'), h('p', {}, 'Call or text 988 to reach the 988 Suicide & Crisis Lifeline.'), h('a', { href: 'https://988lifeline.org/', target: '_blank', rel: 'noopener' }, '988lifeline.org')),
-    card(h('b', {}, 'Anywhere else'), h('p', {}, 'Find free, confidential helplines in your country.'), h('a', { href: 'https://findahelpline.com/', target: '_blank', rel: 'noopener' }, 'findahelpline.com')),
+    h('div', { class: 'card warm', role: 'note' }, h('b', {}, 'If you are in danger or cannot stay safe, call your local emergency number now'),
+      h('p', {}, local ? `In ${NAMES[local.country] ?? local.country}: ${local.emergency}.` : 'Call your local emergency number.')),
+    resources.map((r) => card(h('b', {}, r.name), h('p', {}, r.contact), r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '')) : null)),
+    data?.countries ? [h('label', { for: 'country' }, 'Somewhere else?'),
+      h('select', { id: 'country', onchange: (e) => navigate(`#/help/${e.target.value}`) },
+        [...data.countries, 'OTHER'].map((c) => h('option', { value: c, selected: c === country || (c === 'OTHER' && !data.country) }, NAMES[c] ?? 'Another country')))] : null,
     h('p', { class: 'muted' }, 'Unveiled does not monitor The Haven and does not contact anyone on your behalf from here.'));
 }
 
@@ -1034,7 +1105,7 @@ async function matchmakingPage({ profile, match }) {
   show(back('#/you'), h('h1', {}, 'Your matchmaking.'),
     card(h('dl', { class: 'facts' }, h('dt', {}, 'Looking for'), h('dd', {}, profile.intent === 'marriage' ? 'Marriage' : 'A long-term relationship'),
       h('dt', {}, 'City'), h('dd', {}, profile.city), h('dt', {}, 'Status'), h('dd', {}, match ? 'In a connection' : status.paused ? 'Paused' : 'Active'))),
-    link('#/profile', 'Edit your profile', 'secondary'),
+    link('#/profile', 'Edit profile, values and must-haves', 'secondary'),
     status.paused
       ? h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/matching/resume'), { message: 'Matchmaking resumed.' }) }, 'Resume matchmaking')
       : h('button', { class: 'secondary', onclick: act(() => api('POST', '/v1/me/matching/pause'), { message: 'Matchmaking paused.' }) }, 'Pause matchmaking'),
@@ -1073,13 +1144,13 @@ async function safetyPage() {
 const NOTE_LINK = {
   match_offered: '#/connect', match_update: '#/connect', date_proposed: '#/connect', date_confirmed: '#/connect', date_changed: '#/connect',
   decision_open: '#/connect', unveiled: '#/connect', milestone: '#/connect', new_message: '#/messages', second_chance: '#/past',
-  match_closed: '#/past', feedback_received: '#/connect',
+  match_closed: '#/connect', feedback_received: '#/connect', pulse_invite: '#/pulse', pulse_update: '#/pulse/moment',
 };
 const NOTE_TITLE = {
   match_offered: 'You have a new introduction', match_update: 'An update on your connection', date_proposed: 'A date has been proposed',
   date_confirmed: 'Your date is confirmed', date_changed: 'Your date has changed', decision_open: 'A decision is waiting for you', unveiled: 'You are unveiled',
   milestone: 'A milestone to confirm', new_message: 'A new message', second_chance: 'About a second chance', match_closed: 'A connection has closed',
-  feedback_received: 'Kind words from a past introduction',
+  feedback_received: 'Kind words from a past introduction', pulse_invite: 'Someone would like a Moment with you', pulse_update: 'An update on your Moment',
 };
 
 async function updatesPage() {
@@ -1092,25 +1163,236 @@ async function updatesPage() {
   renderShell(true, Boolean(ctxCache?.match));
 }
 
-// Light polling: when something changes on the other side, offer a refresh instead of replacing the page
-// under someone who may be typing a letter.
-let lastSignature = null;
-async function matchSignature() {
-  try {
-    const { match } = await api('GET', '/v1/me/match');
-    return JSON.stringify(match && [match.stage, match.letters.length, match.letters.filter((l) => l.answer).length,
-      match.decision?.status, match.date?.plan?.status, match.date?.meetingCodes]);
-  } catch { return lastSignature; }
+// ---------- Pulse: a light, time-limited space to talk ----------
+// Pulse never changes the romantic heart. Only a mutual romantic choice that also passes matchmaking
+// eligibility starts an introduction, which then follows the normal journey.
+
+const MOODS = { happy: ['😊', 'Happy'], reflective: ['🌙', 'Reflective'], talkative: ['💬', 'Talkative'], hopeful: ['🌱', 'Hopeful'],
+  relaxed: ['☕', 'Relaxed'], inspired: ['✨', 'Inspired'], playful: ['😄', 'Playful'], curious: ['📚', 'Curious'] };
+const STARTERS = ['What is something you are genuinely excited about?', 'What would your ideal Sunday look like?', 'What is something life has taught you recently?',
+  'What small thing always makes you smile?', 'If you could learn one new skill, what would it be?'];
+const pulseState = { mood: null, filter: 'same', starter: 0, choice: null, warn: null };
+const wave = (cls = 'pulsewave') => svg('svg', { class: cls, viewBox: '0 0 300 65', 'aria-hidden': 'true' },
+  svg('path', { d: 'M0 35H43L57 22L69 8L83 55L100 20L113 35H143L156 25L166 44L181 5L195 55L210 35H300', stroke: '#c690ee', 'stroke-width': '3', fill: 'none', 'stroke-linejoin': 'round' }));
+const pulseEntry = () => h('a', { class: 'pulseentry', href: '#/pulse' }, h('span', { class: 'eyebrow' }, 'Pulse · Connect now'),
+  h('b', {}, 'Who’s on your wavelength?'), wave(), h('small', {}, 'Share your mood. Enjoy a meaningful conversation. →'));
+const moodLabel = (m) => (MOODS[m] ? MOODS[m][1] : 'Here');
+const avatar = (name, mood) => h('div', { class: `pulseavatar m-${mood ?? 'reflective'}`, 'aria-hidden': 'true' }, (name ?? '?')[0]);
+let pulseClock = null;
+function clock(endsAt) {
+  const t = Math.max(0, Math.ceil((new Date(endsAt).getTime() - Date.now()) / 1000));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
-setInterval(async () => {
-  if (document.hidden || !['#/connect', '#/', ''].includes(location.hash)) return;
-  const sig = await matchSignature();
-  if (lastSignature !== null && sig !== lastSignature && !document.getElementById('update-banner')) {
-    main.prepend(h('div', { id: 'update-banner', class: 'card', role: 'status' },
-      h('span', {}, 'There is an update on your journey. '), h('button', { class: 'inline', onclick: () => render() }, 'Show it')));
+
+async function pulsePage(c, sub, arg) {
+  clearInterval(pulseClock);
+  if (c.me.status !== 'active') {
+    return show(connectTabs('pulse'), h('div', { class: 'pulsehero' }, h('span', { class: 'eyebrow' }, 'Pulse · In this moment'), h('h1', {}, 'What’s your energy today?'), wave(),
+      h('p', {}, 'Pulse opens once your identity is verified, so everyone you meet here is who they say they are.')));
   }
-  lastSignature = sig;
-}, 15000);
-window.addEventListener('unveiled:rendered', async () => { lastSignature = await matchSignature(); });
+  const p = await api('GET', '/v1/me/pulse');
+  if (sub === 'invite') return pulseInvitePage(p, arg);
+  if (sub === 'moment') return pulseMomentPage(p);
+  if (sub === 'saved') return pulseSavedPage(p);
+  if (sub === 'safety') return pulseSafetyPage(p);
+  if (sub === 'report') return pulseReportPage(p);
+  if (p.moment || p.outcome) return navigate('#/pulse/moment');
+
+  pulseState.mood = pulseState.mood ?? p.me?.mood ?? 'reflective';
+  const people = p.people.filter((x) => pulseState.filter === 'all' || x.mood === pulseState.mood);
+  const status = h('input', { id: 'pulseStatus', type: 'text', maxlength: 140, placeholder: 'What would you enjoy talking about?', 'aria-label': 'What would you enjoy talking about?' });
+  show(
+    connectTabs('pulse'),
+    h('div', { class: 'pulsehero' }, h('span', { class: 'eyebrow' }, 'Pulse · In this moment'), h('h1', {}, 'What’s your energy today?'), wave(), h('p', {}, 'Find someone on your wavelength.')),
+    p.incoming.map((i) => card(h('div', { class: 'pulserow' }, avatar(i.firstName, i.mood), h('div', {}, h('b', {}, `${i.firstName} would like a Moment with you`),
+      h('br'), h('small', {}, `${moodLabel(i.mood)} · invitation expires in ${clock(i.expiresAt)}`))),
+      h('button', { class: 'primary', onclick: act(() => api('POST', `/v1/me/pulse/invitations/${i.id}`, { action: 'accept' }), { go: '#/pulse/moment' }) }, `Accept · talk with ${i.firstName}`),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/invitations/${i.id}`, { action: 'decline' })) }, 'Not now'))),
+    p.outgoing ? card(h('b', {}, 'Invitation sent.'), h('p', {}, `Waiting for ${p.outgoing.firstName} to accept. It expires in ${clock(p.outgoing.expiresAt)}.`),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/invitations/${p.outgoing.id}`, { action: 'cancel' }), { message: 'Invitation cancelled.' }) }, 'Cancel invitation')) : null,
+    h('div', { class: 'moodgrid', role: 'group', 'aria-label': 'Your mood' }, Object.entries(MOODS).map(([key, [emoji, label]]) =>
+      h('button', { class: `mood m-${key}`, 'aria-pressed': String(pulseState.mood === key), onclick: () => { pulseState.mood = key; render(); } }, h('span', { 'aria-hidden': 'true' }, emoji), label))),
+    p.me && p.me.mood === pulseState.mood
+      ? card(h('b', {}, '● You are open to talking'), h('p', {}, `${moodLabel(p.me.mood)} · ${p.me.status || 'Available for a Moment'}`),
+        h('button', { class: 'secondary', onclick: act(() => api('DELETE', '/v1/me/pulse/mood'), { message: 'Your mood has been removed.' }) }, 'Remove my mood'))
+      : h('form', { onsubmit: act(() => api('PUT', '/v1/me/pulse/mood', { mood: pulseState.mood, status: status.value }), { message: 'You are open to talking for the next two hours.' }) },
+        status, h('button', { type: 'submit', class: 'primary' }, p.me ? 'Update my mood' : 'Share my mood')),
+    h('h2', {}, 'Available now'),
+    h('div', { class: 'pulse-tabs', role: 'group', 'aria-label': 'Who to show' },
+      h('button', { 'aria-pressed': String(pulseState.filter === 'same'), onclick: () => { pulseState.filter = 'same'; render(); } }, 'Same mood'),
+      h('button', { 'aria-pressed': String(pulseState.filter === 'all'), onclick: () => { pulseState.filter = 'all'; render(); } }, 'Everyone')),
+    people.length ? people.map((x) => h('div', { class: 'pulseperson' },
+      h('div', { class: 'pulserow' }, avatar(x.firstName, x.mood), h('div', {}, h('b', {}, x.firstName), h('br'), h('small', {}, `${moodLabel(x.mood)} · online now${x.saved ? ' · saved Moment' : ''}`)),
+        p.me ? h('a', { class: 'pulsemini', href: `#/pulse/invite/${x.ref}` }, 'Connect') : null),
+      x.status ? h('p', {}, x.status) : null))
+      : card(h('p', {}, pulseState.filter === 'same' ? 'No one shares this mood right now. Try Everyone.' : 'No one is available right now. Share your mood and check back soon.')),
+    p.me ? null : h('p', { class: 'muted' }, 'Share your mood to connect with someone.'),
+    link('#/pulse/saved', 'My saved Moments', 'secondary'),
+    h('p', { class: 'pulse-note' }, 'First names and moods only. Moments last 30 minutes, contact details stay protected, and either of you can leave at any time.'));
+  pulseClock = setInterval(() => { if (location.hash !== '#/pulse') clearInterval(pulseClock); }, 1000);
+}
+
+function findPerson(p, ref) {
+  return p.people.find((x) => x.ref === ref) ?? p.saved.find((x) => x.ref === ref);
+}
+
+function pulseInvitePage(p, ref) {
+  const person = findPerson(p, ref);
+  if (!person) {
+    return show(back('#/pulse'), h('h1', {}, 'Not available right now.'), h('p', {}, 'They may have moved on. Plenty of others are around.'), link('#/pulse', 'Return to Pulse'));
+  }
+  show(back('#/pulse'),
+    h('div', { class: 'pulseduo' }, avatar(ctxCache.profile.firstName, p.me?.mood), '✧', avatar(person.firstName, person.mood)),
+    h('h1', { class: 'center' }, 'A shared moment.'), h('p', { class: 'center' }, `${person.firstName} is available to talk.`),
+    card(h('b', {}, '30 minutes. Two people. No pressure.'), h('p', {}, 'Contact details and full identities stay private. Either of you can leave at any time.')),
+    h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/pulse/invitations', { ref }), { message: `Invitation sent to ${person.firstName}.`, go: '#/pulse' }) }, `Invite ${person.firstName}`),
+    link('#/pulse', 'Maybe later', 'secondary'));
+}
+
+async function pulseMomentPage(p) {
+  const m = p.moment;
+  if (!m && p.outcome) return pulseOutcomePage(p.outcome);
+  if (!m) return navigate('#/pulse');
+  const name = m.otherName;
+  if (m.status === 'deciding' && m.yourChoice) {
+    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'Let’s see what unfolds.'), h('p', {}, `Your choice stays private. ${name} decides independently.`)),
+      link('#/pulse', 'Return to Pulse', 'secondary'));
+  }
+  if (m.status === 'deciding') {
+    const CHOICES = [['leave', 'I enjoyed it. Leave it here.'], ['again', 'I would like another conversation.'], ['romantic', 'I would like to explore something romantic.']];
+    const opts = CHOICES.map(([v, l]) => h('button', { type: 'button', class: 'option', 'aria-pressed': String(pulseState.choice === v), onclick: (e) => {
+      pulseState.choice = v; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
+    } }, l));
+    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'Some moments stay with us.'), h('p', {}, 'How did you feel about your conversation?')),
+      h('div', { role: 'group', 'aria-label': 'Your private choice' }, opts),
+      h('p', { class: 'muted' }, `Private: ${name} only learns a result you both chose.`),
+      h('button', { class: 'primary', onclick: (ev) => {
+        if (!pulseState.choice) return toast('Choose how you feel first.');
+        return act(async () => { const r = await api('POST', `/v1/me/pulse/moments/${m.id}/decision`, { choice: pulseState.choice }); pulseState.choice = null; return r; })(ev);
+      } }, 'Confirm my private choice'));
+  }
+  // Active conversation.
+  const timer = h('span', { id: 'pulseTime' }, clock(m.endsAt));
+  const input = h('input', { id: 'pulseMessage', type: 'text', maxlength: 1000, placeholder: 'Share a thought…', autocomplete: 'off', 'aria-label': 'Your message' });
+  const warn = h('div', { role: 'alert' }, pulseState.warn ? h('div', { class: 'pulsewarn' }, pulseState.warn) : null);
+  show(
+    h('div', { class: 'pulserow' }, avatar(name, m.otherMood), h('div', {}, h('h2', {}, name), h('small', {}, '● Your Moment is active')),
+      h('a', { class: 'pulsemini', href: '#/pulse/safety', 'aria-label': 'Conversation controls' }, '⋯')),
+    h('div', { class: 'pulsetimer' }, 'Time together', timer),
+    h('div', { class: 'pulseprompt' }, h('span', { class: 'eyebrow' }, 'A conversation spark'), h('h2', { id: 'starter' }, STARTERS[pulseState.starter % STARTERS.length]),
+      h('button', { class: 'pulsemini', onclick: () => { pulseState.starter += 1; document.getElementById('starter').textContent = STARTERS[pulseState.starter % STARTERS.length]; } }, 'Another question')),
+    h('div', { role: 'log', 'aria-label': 'Conversation', 'aria-live': 'polite' },
+      m.messages.length ? m.messages.map((x) => h('div', { class: `pulsebubble${x.from === 'you' ? ' mine' : ''}` }, x.body))
+        : h('p', { class: 'muted center' }, `Say hello to ${name}. Try the spark above if you like.`)),
+    warn,
+    h('form', { class: 'compose', onsubmit: act(async () => {
+      warn.replaceChildren();
+      try { await api('POST', `/v1/me/pulse/moments/${m.id}/messages`, { body: input.value }); input.value = ''; pulseState.warn = null; }
+      catch (e) {
+        // Intercepted before delivery: keep the text so it can be edited, and keep the note visible.
+        if (e.code === 'identity_protected') { pulseState.warn = e.message; warn.replaceChildren(h('div', { class: 'pulsewarn' }, e.message)); }
+        throw e;
+      }
+    }) }, input, h('button', { type: 'submit', class: 'pulsemini' }, 'Send ↑')),
+    h('p', { class: 'pulse-note' }, 'Contact details stay protected until a mutual unveiling.'),
+    m.extensionRequest === 'them'
+      ? card(h('b', {}, `${name} would like 15 more minutes.`),
+        h('button', { class: 'primary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'accept' }), { message: '15 more minutes together.' }) }, 'Yes, a little more time'),
+        h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'decline' })) }, 'Not this time'))
+      : m.extensionRequest === 'you' ? card(h('p', {}, `Waiting for ${name} to agree to more time.`))
+        : m.extensionsLeft > 0 ? h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'request' }), { message: 'Request sent.' }) }, 'Request more time') : null,
+    h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/finish`)) }, 'Finish our Moment'));
+  pulseClock = setInterval(() => {
+    const el = document.getElementById('pulseTime');
+    if (!el) return clearInterval(pulseClock);
+    el.textContent = clock(m.endsAt);
+    if (new Date(m.endsAt).getTime() <= Date.now()) { clearInterval(pulseClock); refreshInPlace().catch(() => {}); }
+  }, 1000);
+}
+
+async function pulseOutcomePage(o) {
+  await api('POST', `/v1/me/pulse/moments/${o.momentId}/seen`).catch(() => {});
+  if (o.result === 'matched') {
+    return show(bigHeart(true), h('h1', { class: 'center' }, 'The feeling is mutual.'),
+      h('p', { class: 'center' }, `You and ${o.otherName} both chose to explore something romantic, and matchmaking agrees you are a good fit. Your introduction is waiting — you will both accept it, then write your love letters.`),
+      link('#/connect', 'Go to your connection', 'primary rose'));
+  }
+  if (o.result === 'again' || o.result === 'not_eligible') {
+    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'The feeling is mutual.'), h('p', {}, `You and ${o.otherName} would both like another Moment.`)),
+      o.result === 'not_eligible' ? card(h('p', {}, 'A romantic introduction only begins when matchmaking requirements fit for both of you and you are both free to start one. We have saved this as a Moment instead.')) : null,
+      link('#/pulse/saved', 'View saved Moments'), link('#/pulse', 'Return to Pulse', 'secondary'));
+  }
+  show(h('div', { class: 'comfort' }, h('h1', {}, 'A moment worth having.'), h('p', {}, 'Not every connection needs to become a love story.')),
+    card(h('p', {}, 'Your conversation has closed.')), link('#/pulse', 'Return to Pulse'));
+}
+
+function pulseSavedPage(p) {
+  show(back('#/pulse'), h('h1', {}, 'Another Moment.'), h('p', {}, 'People you both agreed to talk with again.'),
+    p.saved.length ? p.saved.map((x) => h('div', { class: 'pulseperson' }, h('div', { class: 'pulserow' }, avatar(x.firstName, x.mood),
+      h('div', {}, h('b', {}, x.firstName), h('br'), h('small', {}, x.online ? `${moodLabel(x.mood)} · online now` : 'Not around right now')),
+      x.online && x.ref && p.me ? h('a', { class: 'pulsemini', href: `#/pulse/invite/${x.ref}` }, 'Connect') : null)))
+      : card(h('p', {}, 'No saved Moments yet.')));
+}
+
+function pulseSafetyPage(p) {
+  const m = p.moment;
+  if (!m) return navigate('#/pulse');
+  show(back('#/pulse/moment'), h('h1', {}, 'Your conversation controls.'),
+    h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/leave`), { go: '#/pulse/moment' }) }, 'Leave conversation'),
+    h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/block`), { message: `${m.otherName} is blocked.`, go: '#/pulse' }) }, `Block ${m.otherName}`),
+    link('#/pulse/report', 'Report a concern', 'secondary'),
+    link('#/pulse/moment', 'Return to conversation'));
+}
+
+function pulseReportPage(p) {
+  const m = p.moment;
+  if (!m) return navigate('#/pulse');
+  show(back('#/pulse/safety'), h('h1', {}, 'Report a concern.'),
+    h('p', {}, 'Reporting ends the conversation straight away. They are never told who reported them.'),
+    h('form', { onsubmit: act((ev) => { const f = formData(ev.target); return api('POST', `/v1/me/pulse/moments/${m.id}/report`, { category: f.category, details: f.details }); },
+      { message: 'Thank you. Our safety team will review this privately.', go: '#/pulse' }) },
+      h('label', { for: 'prc' }, 'What happened?'),
+      h('select', { id: 'prc', name: 'category' }, [['harassment', 'Harassment'], ['inappropriate_content', 'Inappropriate messages'], ['scam', 'Asked for money or seemed like a scam'],
+        ['impersonation', 'Not who they said they were'], ['safety', 'I felt unsafe'], ['underage', 'May be under 18'], ['other', 'Something else']].map(([v, l]) => h('option', { value: v }, l))),
+      h('label', { for: 'prd' }, 'Details (optional)'), h('textarea', { id: 'prd', name: 'details', maxlength: 5000 }),
+      h('button', { type: 'submit', class: 'primary' }, 'Send report')));
+}
+
+// ---------- live updates ----------
+// The server streams a change signal whenever anything this member can see changes (the other member's
+// decision, a new letter, a Pulse message, a closed connection). The current screen is redrawn in place,
+// keeping whatever the member was typing, so every screen and device stays in step.
+
+let live = null;
+let liveTimer = null;
+function startLive() {
+  if (live || !('EventSource' in window)) return;
+  live = new EventSource('/v1/me/events');
+  live.addEventListener('change', () => { clearTimeout(liveTimer); liveTimer = setTimeout(() => refreshInPlace().catch(() => {}), 250); });
+}
+function stopLive() { live?.close(); live = null; }
+
+let refreshing = false;
+async function refreshInPlace() {
+  if (refreshing || document.querySelector('button:disabled[data-busy]')) return;
+  refreshing = true;
+  try {
+    const kept = [...main.querySelectorAll('input[id], textarea[id], select[id]')]
+      .filter((el) => el.type !== 'checkbox' && el.type !== 'radio').map((el) => [el.id, el.value]);
+    const focus = document.activeElement?.id;
+    const caret = document.activeElement?.selectionStart;
+    const y = window.scrollY;
+    const before = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
+    await render();
+    for (const [id, v] of kept) { const el = document.getElementById(id); if (el && v && !el.value) el.value = v; }
+    const after = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
+    if (before === after) {
+      window.scrollTo({ top: y });
+      const el = focus && document.getElementById(focus);
+      if (el) { el.focus({ preventScroll: true }); if (typeof caret === 'number' && el.setSelectionRange) el.setSelectionRange(caret, caret); }
+    }
+  } finally { refreshing = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctxCache) refreshInPlace().catch(() => {}); });
 
 render().catch(fatal);

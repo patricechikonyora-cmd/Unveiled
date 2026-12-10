@@ -112,3 +112,4 @@ export function validateProfileInput(raw: unknown, today: Date = new Date()): Re
   return { ok: true, value };
 }
 export * from './letters.ts';
+export * from './identity.ts';
