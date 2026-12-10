@@ -17,6 +17,7 @@ import { allocateMatches, DIMENSIONS, pairKey, type Candidate } from '../../../p
 import { HttpError, type Ctx, type Handler, type RouteHelpers } from './route-types.ts';
 import { phase3Routes, dateViewFor } from './phase3-routes.ts';
 import { phase4Routes } from './phase4-routes.ts';
+import { exploreRoutes } from './explore-routes.ts';
 
 export interface ApiConfig {
   readonly db: Db;
@@ -470,7 +471,7 @@ export function createApi(config: ApiConfig): Server {
     },
   };
 
-  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers));
+  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers), exploreRoutes(helpers));
 
   function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
     const exact = routes[`${method} ${path}`];
