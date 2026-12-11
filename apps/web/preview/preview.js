@@ -570,3 +570,17 @@ function controls() {
   document.body.append(box);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', controls); else controls();
+
+// Inside the phone frame (index.html), give the app the safe areas a real phone would: the status bar /
+// Dynamic Island at the top and the home indicator at the bottom.
+{
+  const SAFE = { iphone: ['59px', '34px'], promax: ['59px', '34px'], android: ['34px', '24px'] };
+  const apply = (device) => {
+    const safe = SAFE[device]; if (!safe) return;
+    document.documentElement.style.setProperty('--safe-top', safe[0]);
+    document.documentElement.style.setProperty('--safe-bottom', safe[1]);
+  };
+  apply(new URLSearchParams(location.search).get('frame'));
+  // The frame changes phone size in place (no reload, so the demo keeps its state).
+  addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'unveiled-frame') apply(e.data.device); });
+}

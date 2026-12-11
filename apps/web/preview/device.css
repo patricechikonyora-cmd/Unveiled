@@ -1,0 +1,46 @@
+/* Phone frame for the live preview. The app runs in an iframe sized exactly like the phone's screen, so
+   its layout, fonts and viewport units behave as they would on that phone. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: radial-gradient(ellipse at 50% 35%, #3a2142 0%, #1c1222 60%, #120b16 100%); color: #e9dcef;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.stage { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 14px 12px 10px; gap: 12px; }
+.sizes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.sizes button { font: inherit; font-size: 12.5px; color: #e9dcef; background: rgb(255 255 255 / 7%); border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 34px; }
+.sizes button[aria-pressed="true"] { background: #e7c9f7; color: #2b1035; border-color: #e7c9f7; font-weight: 600; }
+.sizes button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.fit { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.note { margin: 0; font-size: 12px; color: #b9a6c3; text-align: center; }
+.note a { color: #e7c9f7; }
+
+/* The device: outer size = screen + bezel. JS scales it to fit the window. */
+.phone { --w: 393px; --h: 852px; --bezel: 13px; --radius: 58px;
+  position: relative; flex: none; width: calc(var(--w) + 2 * var(--bezel)); height: calc(var(--h) + 2 * var(--bezel));
+  padding: var(--bezel); border-radius: var(--radius); background: linear-gradient(145deg, #3b3640, #17141a 40%, #2a252e);
+  box-shadow: 0 0 0 1.5px #5b5461, inset 0 0 0 2px #0c0a0d, 0 40px 80px -20px rgb(0 0 0 / 70%), 0 0 60px rgb(160 90 190 / 12%);
+  transform-origin: center center; }
+.phone[data-device="promax"] { --w: 430px; --h: 932px; --radius: 62px; }
+.phone[data-device="android"] { --w: 360px; --h: 780px; --bezel: 10px; --radius: 40px; }
+.screen { position: relative; width: var(--w); height: var(--h); border-radius: calc(var(--radius) - var(--bezel)); overflow: hidden; background: #fdfaff; isolation: isolate; }
+.screen iframe { display: block; width: 100%; height: 100%; border: 0; background: #fdfaff; }
+.btn { position: absolute; width: 3px; background: #2c2830; border-radius: 2px; }
+.side-a { left: -3px; top: 150px; height: 32px; } .side-b { left: -3px; top: 205px; height: 62px; } .side-c { right: -3px; top: 230px; height: 96px; }
+.phone[data-device="android"] .side-a, .phone[data-device="android"] .side-b { display: none; }
+.phone[data-device="android"] .side-c { top: 170px; height: 70px; }
+
+/* Status bar drawn over the app. Its colour follows the app's own theme colour (light text on the dark
+   welcome screen, dark text elsewhere). */
+.statusbar { position: absolute; inset: 0 0 auto; height: 54px; display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 30px 0 46px; color: #170f1b; pointer-events: none; z-index: 2; transition: color .2s; }
+.screen.dark .statusbar { color: #fff; }
+.statusbar .time { font-weight: 600; font-size: 16px; letter-spacing: -.01em; width: 54px; }
+.statusbar .icons { display: flex; gap: 6px; align-items: center; } .statusbar svg { fill: currentColor; }
+.island { position: absolute; left: 50%; top: 11px; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; }
+.phone[data-device="android"] .statusbar { height: 34px; padding: 0 18px 0 22px; }
+.phone[data-device="android"] .statusbar .time { font-size: 13.5px; font-weight: 500; }
+.phone[data-device="android"] .island { width: 13px; height: 13px; margin-left: -6.5px; top: 10px; border-radius: 50%; }
+.homebar { position: absolute; left: 50%; bottom: 8px; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: #170f1b; opacity: .85; pointer-events: none; z-index: 2; }
+.screen.dark .homebar { background: #fff; }
+.phone[data-device="android"] .homebar { width: 108px; height: 4px; margin-left: -54px; bottom: 7px; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .statusbar { transition: none; } }
