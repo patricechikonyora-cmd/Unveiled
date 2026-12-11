@@ -129,12 +129,23 @@ test('a suggested session of ten: any length, skip and replace, resume on anothe
     answered.push(s.question.key);
     s = r.body.next;
   }
-  assert.ok(answered.length >= 10, 'members can go beyond the suggested ten');
-  assert.equal(s.suggestedComplete, true);
+  // 11 in the room, minus the skipped one, minus its follow-up if the skipped question was a parent.
+  assert.ok(answered.length >= 9, `answered ${answered.length}`);
+  assert.equal(s.suggestedComplete, answered.length >= 10);
   assert.match(s.notice, /explored every reviewed question|not available yet/);
   assert.equal(new Set(answered).size, answered.length, 'no duplicates within or across devices');
   // The skipped question was replaced, not lost: it does not come back during its cool-off.
   assert.ok(!answered.includes(skippedKey));
+
+  // Ten is a suggestion: a mixed session keeps going past it.
+  let mix = (await call('POST', '/v1/me/discovery/sessions', { room: 'all' }, m.token)).body;
+  for (let i = 0; i < 11; i++) {
+    assert.ok(mix.question, `question ${i + 1} of the mixed session`);
+    mix = (await answerCurrent(m.token, mix, mix.question.schema === 'text' ? 'Calm and honest.' : undefined)).body.next;
+  }
+  assert.equal(mix.answered, 11);
+  assert.equal(mix.suggestedComplete, true);
+  assert.ok(mix.question, 'members can go beyond the suggested ten');
 });
 
 test('near-duplicates of answered questions are never offered, even when an editor publishes one', async () => {
