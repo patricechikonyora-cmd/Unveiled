@@ -1,0 +1,45 @@
+# Render Blueprint for the private staging environment. Creating it in Render does not deploy anything public:
+# sign-up needs the invite code, search engines are told not to index, and secrets are entered in Render's
+# dashboard (sync: false), never in this file. See docs/deploy/staging-runbook.md.
+services:
+  - type: web
+    name: unveiled-staging
+    runtime: docker
+    plan: 0.5c-512mb            # Render "Starter": always on, 512 MB
+    region: virginia
+    branch: staging             # deploys only what is merged into the staging branch
+    autoDeployTrigger: checksPass  # and only after GitHub's tests pass
+    healthCheckPath: /v1/health
+    preDeployCommand: node scripts/migrate.ts
+    domains:
+      - unveiled-staging.evervowweddings.com
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: PUBLIC_URL
+        value: https://unveiled-staging.evervowweddings.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: unveiled-staging-db
+          property: connectionString
+      - key: SESSION_PEPPER
+        generateValue: true     # random 256-bit secret, created once by Render
+      - key: TRUSTED_PROXY_HOPS
+        value: "0"
+      - key: INVITE_CODE        # the code you give testers (8+ characters)
+        sync: false
+      - key: POSTMARK_SERVER_TOKEN
+        sync: false
+      - key: MAIL_FROM          # e.g. Unveiled <hello@evervowweddings.com>
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: ANTHROPIC_API_KEY  # optional: leave empty for reviewed Discovery questions only
+        sync: false
+
+databases:
+  - name: unveiled-staging-db
+    plan: 0.1c-256mb            # Render "Basic 256 MB"
+    region: virginia
+    postgresMajorVersion: "16"
+    ipAllowList: []             # reachable only from the Unveiled service, not the internet

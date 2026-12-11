@@ -27,3 +27,39 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:db
+
+  container:
+    # Builds the production image and checks it starts, migrates a fresh database and serves the apps.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: unveiled
+          POSTGRES_PASSWORD: unveiled
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U unveiled" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t unveiled:ci .
+      - name: Migrate and start
+        run: |
+          DB=postgres://unveiled:unveiled@127.0.0.1:5432/postgres
+          docker run --rm --network host -e DATABASE_URL=$DB unveiled:ci node scripts/migrate.ts
+          docker run -d --name app --network host -e DATABASE_URL=$DB -e APP_ENV=staging \
+            -e SESSION_PEPPER=ci-pepper-0123456789abcdef0123456789abcdef -e PUBLIC_URL=https://staging.example.test \
+            -e INVITE_CODE=ci-invite-code unveiled:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/v1/health && break; sleep 1; done
+      - name: Smoke test
+        run: |
+          set -e
+          curl -fsS http://127.0.0.1:8080/v1/config | tee /dev/stderr | grep -q '"inviteRequired":true'
+          curl -fsS http://127.0.0.1:8080/app/ | grep -q 'unveiled.'
+          curl -fsS -o /dev/null http://127.0.0.1:8080/app/assets/welcome-couple.webp
+          curl -fsS -o /dev/null http://127.0.0.1:8080/staff/
+          curl -fsS http://127.0.0.1:8080/robots.txt | grep -q 'Disallow: /$'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{"email":"a@example.test","password":"a long enough password","dateOfBirth":"1990-01-01","acceptedPolicyVersion":"2026-12"}' http://127.0.0.1:8080/v1/auth/register)
+          test "$code" = 403
+      - if: always()
+        run: docker logs app || true

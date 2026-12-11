@@ -188,15 +188,30 @@ const ROUTES = {
 };
 
 let ctxCache = null;
+// Public, non-secret settings from the server (test environment, invite code needed, password reset available).
+let appConfig = null;
+async function loadConfig() {
+  if (appConfig) return appConfig;
+  try { appConfig = await api('GET', '/v1/config'); } catch { appConfig = { staging: false, inviteRequired: false, passwordReset: false }; }
+  if (appConfig.staging && !document.querySelector('.stagingflag')) {
+    document.body.append(h('div', { class: 'stagingflag', role: 'note' }, 'Test version'));
+  }
+  return appConfig;
+}
+
 async function render() {
   stopBreathing();
   let me = null;
+  await loadConfig();
+  const resetMatch = /^#\/reset\/([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (resetMatch) { await renderShell(false); return resetPage(resetMatch[1]); }
   try { me = await api('GET', '/v1/me'); } catch (e) { if (e.status !== 401) throw e; }
   if (!me) {
     stopLive(); await renderShell(false);
     // Signed out: the welcome screen, or the form it leads to. A deep link (e.g. #/rooms) asks to sign in and returns there.
     const where = (location.hash || '#/').replace(/\/+$/, '');
     if (where === '#' || where === '#/' || where === '') return welcomePage();
+    if (where === '#/forgot') return forgotPage();
     return authPage(where === '#/join' ? 'register' : 'signin');
   }
   leaveWelcome();
@@ -242,13 +257,19 @@ function authPage(mode = 'signin') {
   const form = h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
     if (signin) await api('POST', '/v1/auth/login', { email: d.email, password: d.password });
-    else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? '2026-12' : '' });
+    else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? '2026-12' : '',
+      ...(appConfig?.inviteRequired ? { inviteCode: d.inviteCode } : {}) });
   }, { go: ['#/join', '#/signin', ''].includes(location.hash) ? '#/' : location.hash }) },
     h('label', { for: 'email' }, 'Email'),
     h('input', { id: 'email', name: 'email', type: 'email', autocomplete: 'email', required: true }),
     h('label', { for: 'password' }, 'Password', signin ? null : h('span', { class: 'hint' }, 'At least 12 characters. A short sentence works well.')),
     h('input', { id: 'password', name: 'password', type: 'password', autocomplete: signin ? 'current-password' : 'new-password', required: true, minlength: signin ? false : 12 }),
+    signin && appConfig?.passwordReset ? h('a', { class: 'inline', href: '#/forgot' }, 'Forgot your password?') : null,
     signin ? null : [
+      appConfig?.inviteRequired ? [
+        h('label', { for: 'invite' }, 'Invite code', h('span', { class: 'hint' }, 'Unveiled is in private testing. Use the code you were given.')),
+        h('input', { id: 'invite', name: 'inviteCode', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true }),
+      ] : null,
       h('label', { for: 'dob' }, 'Date of birth', h('span', { class: 'hint' }, 'Unveiled is for adults 18 and over. We verify this.')),
       h('input', { id: 'dob', name: 'dateOfBirth', type: 'date', required: true }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'terms', required: true }), 'I agree to the terms and privacy policy.'),
@@ -262,6 +283,38 @@ function authPage(mode = 'signin') {
     h('h1', {}, signin ? 'Welcome back.' : 'Begin with intention.'),
     h('p', {}, 'Write first. Meet next. See each other last.'),
     form);
+}
+
+function forgotPage() {
+  leaveWelcome();
+  const done = h('p', { class: 'note', role: 'status' });
+  show(back('#/signin', 'Sign in'), h('h1', {}, 'Reset your password.'),
+    h('p', {}, 'Enter the email you joined with. If it has an account, we will send a link to choose a new password. The link works once, for 30 minutes.'),
+    h('form', { onsubmit: act(async (ev) => {
+      const r = await api('POST', '/v1/auth/password-reset', { email: formData(ev.target).email });
+      done.textContent = r.message; ev.target.reset();
+    }, { then: async () => {} }) },
+      h('label', { for: 'remail' }, 'Email'),
+      h('input', { id: 'remail', name: 'email', type: 'email', autocomplete: 'email', required: true }),
+      h('button', { type: 'submit', class: 'primary' }, 'Send reset link')),
+    done);
+}
+
+function resetPage(token) {
+  leaveWelcome();
+  show(h('h1', {}, 'Choose a new password.'),
+    h('p', {}, 'This signs you out on every device. You will sign in again with the new password.'),
+    h('form', { onsubmit: act(async (ev) => {
+      const d = formData(ev.target);
+      if (d.password !== d.confirm) throw Object.assign(new Error('The two passwords do not match.'), { status: 422 });
+      await api('POST', '/v1/auth/password-reset/confirm', { token, password: d.password });
+    }, { message: 'Password changed. Please sign in.', go: '#/signin' }) },
+      h('label', { for: 'np' }, 'New password', h('span', { class: 'hint' }, 'At least 12 characters. A short sentence works well.')),
+      h('input', { id: 'np', name: 'password', type: 'password', autocomplete: 'new-password', required: true, minlength: 12 }),
+      h('label', { for: 'np2' }, 'Type it again'),
+      h('input', { id: 'np2', name: 'confirm', type: 'password', autocomplete: 'new-password', required: true, minlength: 12 }),
+      h('button', { type: 'submit', class: 'primary' }, 'Change password')),
+    h('a', { class: 'ghost', href: '#/forgot' }, 'Link expired? Send a new one'));
 }
 
 // ---------- onboarding and profile ----------
