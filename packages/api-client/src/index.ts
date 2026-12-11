@@ -35,6 +35,57 @@ export interface PulseView {
   momentsLeftToday: number;
 }
 
+// ---- Discovery and My Portrait ----
+
+export type DiscoveryRoom = 'emotional' | 'ready' | 'communication' | 'values' | 'affection' | 'future' | 'conflict' | 'money';
+
+export interface DiscoveryOverview {
+  disclaimer: string;
+  consent: { ai: boolean; since: string | null };
+  rooms: { id: DiscoveryRoom; name: string; tagline: string; answered: number; fresh: number }[];
+  openSessions: { id: string; room: DiscoveryRoom | 'all'; answered: number; target: number }[];
+  totalAnswered: number;
+}
+
+export interface DiscoverySession {
+  id: string; room: DiscoveryRoom | 'all'; roomName: string; target: number;
+  answered: number; skipped: number; suggestedComplete: boolean; ended: boolean;
+  question: {
+    key: string; text: string; qtype: 'prompt' | 'followup' | 'scenario' | 'reflection' | 'exercise';
+    schema: 'choice' | 'choice_text' | 'text' | 'exercise'; choices: string[]; allowNote: boolean; noteRequired: boolean;
+  } | null;
+  /** Set when no new question is available; explains why. Old questions are never repeated to fill the gap. */
+  notice: string | null;
+}
+
+export interface AnswerResult {
+  insight: string | null;
+  choice: string | null;
+  /** True when the note suggests the member may need support: show crisis resources. */
+  support: boolean;
+  next: DiscoverySession;
+}
+
+export interface PortraitInsight {
+  key: string; text: string; basis: 'self_report' | 'tentative';
+  evidence: { key: string; question: string; answer: string }[];
+  feedback?: 'fits' | 'partly' | 'not_quite';
+}
+
+export interface Portrait {
+  answerCount: number; byRoom: Record<DiscoveryRoom, number>; roomsCovered: number;
+  milestone: { reached: number | null; next: number | null };
+  sections: { id: string; title: string; insights: PortraitInsight[]; gap?: string }[];
+  tensions: PortraitInsight[]; encouragement: string;
+  changes: { added: string[]; removed: string[] } | null;
+  disclaimer: string;
+}
+
+export interface PortraitView {
+  portrait: Portrait; version: number; createdAt: string; fresh: boolean;
+  lastAnswerAt: string | null; versions: { version: number; createdAt: string; answers: number }[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
@@ -59,8 +110,8 @@ export function createClient(opts: ClientOptions) {
   const f = opts.fetch ?? fetch;
   let currentMatchId: string | null = null;
 
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {};
+  async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+    const headers: Record<string, string> = { ...extra };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (opts.token) headers['authorization'] = `Bearer ${opts.token}`;
     if (method !== 'GET' && currentMatchId && /^\/v1\/me\/(match\/|block)/.test(path)) headers['x-match-id'] = currentMatchId;
@@ -85,7 +136,20 @@ export function createClient(opts: ClientOptions) {
     shareMood: (mood: PulseMood, status?: string) => call('PUT', '/v1/me/pulse/mood', { mood, status }),
     invite: (ref: string) => call<{ id: string }>('POST', '/v1/me/pulse/invitations', { ref }),
     respondToInvite: (id: string, action: 'accept' | 'decline' | 'cancel') => call<{ momentId: string | null }>('POST', `/v1/me/pulse/invitations/${id}`, { action }),
-    sendPulseMessage: (moment: string, body: string) => call('POST', `/v1/me/pulse/moments/${moment}/messages`, { body }),
+    /** Reuse the same `idempotencyKey` when retrying a send; the server stores the message once. */
+    sendPulseMessage: (moment: string, body: string, idempotencyKey?: string) =>
+      call<{ id: string; replayed?: true }>('POST', `/v1/me/pulse/moments/${moment}/messages`, { body }, idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
+    discovery: () => call<DiscoveryOverview>('GET', '/v1/me/discovery'),
+    setAdaptiveQuestions: (ai: boolean) => call<{ ai: boolean }>('PUT', '/v1/me/discovery/consent', { ai }),
+    startSession: (room: DiscoveryRoom | 'all', target = 10) => call<DiscoverySession>('POST', '/v1/me/discovery/sessions', { room, target }),
+    session: (id: string) => call<DiscoverySession>('GET', `/v1/me/discovery/sessions/${id}`),
+    answerQuestion: (session: string, key: string, choice: number | null, note?: string) =>
+      call<AnswerResult>('POST', `/v1/me/discovery/sessions/${session}/answer`, { key, choice, ...(note ? { note } : {}) }),
+    skipQuestion: (session: string, key: string) => call<DiscoverySession>('POST', `/v1/me/discovery/sessions/${session}/skip`, { key }),
+    endSession: (session: string) => call<{ ended: true }>('POST', `/v1/me/discovery/sessions/${session}/end`),
+    portrait: () => call<PortraitView>('GET', '/v1/me/portrait'),
+    portraitFeedback: (insightKey: string, verdict: 'fits' | 'partly' | 'not_quite', note?: string) => call('PUT', '/v1/me/portrait/feedback', { insightKey, verdict, note }),
+    shareAnswers: (keys: string[]) => call<{ shared: number }>('PUT', '/v1/me/discovery/sharing', { keys }),
     finish: (moment: string) => call('POST', `/v1/me/pulse/moments/${moment}/finish`),
     choose: (moment: string, choice: PulseChoice) => call<{ outcome: string | null }>('POST', `/v1/me/pulse/moments/${moment}/decision`, { choice }),
     registerDevice: (platform: 'ios' | 'android' | 'web', token: string, appVersion?: string) => call('POST', '/v1/me/devices', { platform, token, appVersion }),

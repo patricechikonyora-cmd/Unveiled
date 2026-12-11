@@ -224,6 +224,9 @@ function contentFields(kind, body = {}, rooms = [], room = '') {
   const input = (name, label, value, extra = {}) => h('label', {}, label, h('input', { name, value: value ?? '', ...extra }));
   if (kind === 'discovery_question') return [
     room === null ? null : h('label', {}, 'Room', h('select', { name: 'room', required: true }, rooms.map((r) => h('option', { value: r.id, selected: r.id === room }, r.name)))),
+    room === null ? null : h('label', {}, 'Type', h('select', { name: 'qtype' }, Object.entries(QTYPES).map(([k, l]) => h('option', { value: k }, l)))),
+    room === null ? null : input('subtopic', 'Subtopic (e.g. needs, repair, budgeting)', '', { maxlength: 40, pattern: '[a-z_]+' }),
+    room === null ? null : input('dependsOn', 'Follows on from (question key, follow-ups only — use {answer} in the question)', '', { maxlength: 80 }),
     area('text', 'Question', body.text), area('choices', 'Answers (one per line)', (body.choices ?? []).join('\n'), 4), area('insight', 'Insight shown after answering', body.insight)];
   if (kind === 'daily_prompt' || kind === 'date_prompt') return [area('text', 'Prompt', body.text)];
   if (kind === 'lab_scenario') return [area('scenario', 'Scenario', body.scenario, 3), area('choices', 'Answers (one per line)', (body.choices ?? []).join('\n'), 4), area('guidance', 'Guidance', body.guidance, 3)];
@@ -237,6 +240,7 @@ function readContent(kind, f) {
   if (kind === 'lab_scenario') return { scenario: f.get('scenario'), choices: lines('choices'), guidance: f.get('guidance') };
   return { country: f.get('country'), name: f.get('name'), contact: f.get('contact'), url: f.get('url') || null, emergency: f.get('emergency') };
 }
+const QTYPES = { prompt: 'New prompt', followup: 'Follow-up', scenario: 'Practical scenario', reflection: 'Deeper reflection', exercise: 'Exercise' };
 const summary = (i) => i.body.text ?? i.body.scenario ?? `${i.body.country} · ${i.body.name} · ${i.body.contact}`;
 
 async function contentArea() {
@@ -244,19 +248,46 @@ async function contentArea() {
   const kinds = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Content type' }, Object.entries(KIND_LABELS).map(([k, l]) =>
     h('button', { class: k === contentKind ? '' : 'secondary', 'aria-pressed': String(k === contentKind), onclick: () => { contentKind = k; render(); } }, l)));
   const create = h('details', { class: 'panel' }, h('summary', {}, 'Add new'),
-    h('form', { onsubmit: act((ev) => { const f = new FormData(ev.target); return api('POST', '/v1/staff/content', { kind: contentKind, room: f.get('room'), body: readContent(contentKind, f) }); }, 'Saved as a draft. Publish it when it is ready.') },
+    h('form', { onsubmit: act(async (ev) => {
+      const f = new FormData(ev.target);
+      const meta = contentKind === 'discovery_question' ? { qtype: f.get('qtype'), subtopic: f.get('subtopic') || undefined, dependsOn: f.get('dependsOn') || undefined } : {};
+      const r = await api('POST', '/v1/staff/content', { kind: contentKind, room: f.get('room'), ...meta, body: readContent(contentKind, f) });
+      toast(r.nearDuplicates?.length
+        ? `Saved as a draft. Similar existing questions: ${r.nearDuplicates.map((d) => `“${d.text}” (${Math.round(d.similarity * 100)}%)`).join('; ')}. Review before publishing.`
+        : 'Saved as a draft. Send it for review when it is ready.');
+    }) },
       contentFields(contentKind, {}, rooms, rooms[0]?.id ?? ''), h('p', {}, h('button', { type: 'submit' }, 'Save draft'))));
   const roomName = Object.fromEntries(rooms.map((r) => [r.id, r.name]));
-  return [h('p', { class: 'muted' }, 'Write in plain, warm language. Discovery questions are preferences, never tests. Members only see published items; every change is kept in the history.'),
-    kinds, create,
+  const analytics = contentKind === 'discovery_question' ? h('details', { class: 'panel', ontoggle: async (ev) => {
+    const box = ev.target.querySelector('.stats'); if (!ev.target.open || box.dataset.loaded) return;
+    const a = await api('GET', '/v1/staff/content/analytics'); box.dataset.loaded = '1';
+    const n = (x) => (x === null ? `fewer than ${a.minimumGroup}` : String(x));
+    box.replaceChildren(table(['Question', 'Shown', 'Answered', 'Skipped'], a.questions.map((r) => h('tr', {}, h('td', {}, h('div', { class: 'muted' }, roomName[r.room] ?? r.room), r.text), h('td', {}, n(r.shown)), h('td', {}, n(r.answered)), h('td', {}, n(r.skipped))))));
+  } }, h('summary', {}, 'Engagement (aggregate only)'), h('p', { class: 'muted' }, `Counts are of members, never individual answers. Groups smaller than five are hidden.`), h('div', { class: 'stats' }, 'Loading…')) : null;
+  return [h('p', { class: 'muted' }, 'Write in plain, warm language. Discovery questions are preferences, never tests. Members only see published items; every change is kept in the history. AI-suggested questions arrive here for review.'),
+    kinds, create, analytics,
     table(['Content', 'Status', 'Updated', ''], items.map((i) => h('tr', {},
-      h('td', {}, i.room ? h('div', { class: 'muted' }, roomName[i.room] ?? i.room) : null, summary(i),
+      h('td', {}, i.room ? h('div', { class: 'muted' }, [roomName[i.room] ?? i.room, i.subtopic, QTYPES[i.qtype], i.origin === 'generated' ? 'AI-suggested' : null].filter(Boolean).join(' / ')) : null, summary(i),
+        i.dependsOn ? h('div', { class: 'muted' }, `Follows ${i.dependsOn}`) : null,
+        i.safetyNote ? h('div', { class: 'flag' }, `Safety review: ${i.safetyNote}`) : null,
+        i.kind === 'discovery_question' ? h('details', { ontoggle: async (ev) => {
+          const box = ev.target.querySelector('.dups'); if (!ev.target.open || box.dataset.loaded) return;
+          const { nearDuplicates } = await api('GET', `/v1/staff/content/${i.id}/duplicates`); box.dataset.loaded = '1';
+          box.replaceChildren(...(nearDuplicates.length ? nearDuplicates.map((d) => h('div', {}, `${Math.round(d.similarity * 100)}% · ${d.key} · ${d.status}: ${d.text}`)) : [h('div', {}, 'No similar questions found.')]));
+        } }, h('summary', {}, 'Similar questions'), h('div', { class: 'dups muted' }, 'Checking…')) : null,
         Number(i.answerCount) ? h('div', { class: 'muted' }, `${i.answerCount} member answer(s)`) : null,
         h('details', {}, h('summary', {}, 'Edit'), h('form', { onsubmit: act((ev) => api('PUT', `/v1/staff/content/${i.id}`, { body: readContent(i.kind, new FormData(ev.target)) }), 'Saved as a draft.') },
           contentFields(i.kind, i.body, rooms, null), h('p', {}, h('button', { type: 'submit', class: 'secondary' }, 'Save changes'))))),
       h('td', {}, h('span', { class: `status ${i.status}` }, i.status), h('div', { class: 'muted' }, `v${i.version}`)),
       h('td', {}, fmt(i.updatedAt), i.updatedBy ? h('div', { class: 'muted' }, i.updatedBy) : null),
       h('td', {},
-        i.status !== 'published' ? h('button', { class: 'ok', onclick: act(() => api('POST', `/v1/staff/content/${i.id}/status`, { status: 'published' }), 'Published.') }, 'Publish') : null,
+        i.status === 'draft' ? h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/staff/content/${i.id}/status`, { status: 'in_review' }), 'Sent for review.') }, 'Send for review') : null,
+        i.status !== 'published' ? h('button', { class: 'ok', onclick: act(() => {
+          if (i.safetyNote && !confirm(`This item was flagged: “${i.safetyNote}”. Publish anyway, confirming the safety review is complete?`)) return Promise.resolve();
+          return api('POST', `/v1/staff/content/${i.id}/status`, { status: 'published', ...(i.safetyNote ? { safetyCleared: true } : {}) });
+        }, 'Published.') }, 'Publish') : null,
+        i.kind === 'discovery_question' && !i.safetyNote ? h('button', { class: 'secondary', onclick: act(() => {
+          const note = prompt('What needs a safety review?'); return note ? api('POST', `/v1/staff/content/${i.id}/safety`, { note }) : Promise.resolve();
+        }, 'Flagged for safety review.') }, 'Flag for safety') : null,
         i.status !== 'retired' ? h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/staff/content/${i.id}/status`, { status: 'retired' }), 'Retired.') }, 'Retire') : null))))];
 }

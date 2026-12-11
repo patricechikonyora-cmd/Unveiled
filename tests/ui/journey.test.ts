@@ -222,23 +222,36 @@ test('two members and staff: from introduction to unveiling, through the real sc
   for (const who of [amara, daniel, staff]) assert.deepEqual(who.errors, [], `browser errors: ${JSON.stringify(who.errors)}`);
 });
 
-test('explore and The Haven: discovery, sharing, private journal', async () => {
+test('explore and The Haven: a Discovery session, My Portrait, sharing, private journal', async () => {
   const { page, errors } = await signedIn('amara@demo.test', '/app/#/rooms', 390);
   await page.waitForSelector('text=Discover yourself.');
+  await page.waitForSelector('summary:has-text("About Discovery and insights")');
+  await snap(page, '19-rooms');
   await page.click('a:has-text("Values & Purpose")');
-  await page.click('button:has-text("Discover my insight")');
-  await page.waitForSelector('text=Choose an answer or skip.');
-  await page.click('button.option >> nth=0'); // questions rotate daily, so take whichever comes first
-  await page.click('button:has-text("Discover my insight")');
-  await page.waitForSelector('text=A little more about you.');
+  await page.waitForSelector('button:has-text("Save my answer")');
+  assert.match(await page.textContent('main') ?? '', /suggested 10/);
+  await page.click('button:has-text("Save my answer")');
+  await page.waitForSelector('text=Choose an answer, write a few words, or skip.');
+  await page.click('button.option >> nth=0');
+  await page.click('button:has-text("Save my answer")');
+  await page.waitForSelector('text=A small reflection');
   await snap(page, '20-insight');
-  await page.goto(base + '/app/#/report');
-  await page.waitForSelector('text=1 reflection explored');
+  const before = await page.textContent('.card.question');
+  await page.click('button:has-text("Skip this one")');
+  await page.waitForFunction((t: string | null) => document.querySelector('.card.question')?.textContent !== t, before);
+  // Leave mid-session and come back: the same question is waiting.
+  const waiting = await page.textContent('.card.question');
+  await page.goto(base + '/app/#/explore');
+  await page.goto(base + '/app/#/room/values');
+  await page.waitForSelector('.card.question');
+  assert.equal(await page.textContent('.card.question'), waiting);
+  await page.click('button:has-text("Finish for now")');
+  await page.waitForSelector('h1:has-text("My Portrait.")');
+  await page.waitForSelector('text=1 reflection · 1 of 8 rooms');
+  await page.click('summary:has-text("Why am I seeing this?") >> nth=0');
+  await snap(page, '20b-portrait');
   await page.click('a:has-text("Choose what to share")');
-  await page.check('input[name="share"]');
-  await page.check('input[name="consent"]');
-  await page.click('button:has-text("Save sharing choices")');
-  await page.waitForSelector('text=Sharing choices saved.');
+  await page.waitForSelector('text=Share only what you choose.');
 
   await page.goto(base + '/app/#/haven');
   await page.waitForSelector('text=Some days, your heart needs somewhere to rest.');
@@ -257,7 +270,7 @@ test('explore and The Haven: discovery, sharing, private journal', async () => {
   await snap(page, '22-journal');
   // Haven text never appears in the discovery report.
   await page.goto(base + '/app/#/report');
-  await page.waitForSelector('text=Your relationship portrait.');
+  await page.waitForSelector('h1:has-text("My Portrait.")');
   assert.ok(!(await page.textContent('main'))!.includes('A private haven entry.'));
   await page.goto(base + '/app/#/journal');
   await page.click('button:has-text("Delete")');
@@ -303,6 +316,28 @@ test('lifecycle: "Not now" closes the connection for both at once, and the other
   await b.page.context().close();
 });
 
+test('lifecycle: a decline from the other account works the same way, and both hearts return to purple', async () => {
+  const una = await freshMember('una@example.test', 'Una', 'woman');
+  const vic = await freshMember('vic@example.test', 'Vic', 'man');
+  db.sql(`SELECT create_match('${una}', '${vic}', '{"themes":["You share similar core values"]}');`);
+  const a = await signedIn('una@example.test', '/app/#/connect', 390);
+  const b = await signedIn('vic@example.test', '/app/#/connect', 390);
+  await a.page.waitForSelector('text=Someone worth knowing.');
+  await b.page.waitForSelector('text=Someone worth knowing.');
+  for (const p of [a.page, b.page]) assert.equal(await p.locator('.heart.red').count(), 1);
+  await a.page.click('button:has-text("Not now")'); // this time the first member declines
+  await a.page.waitForSelector('text=Every chapter matters.');
+  await b.page.waitForSelector('text=Your last connection has closed.', { timeout: 10_000 });
+  for (const p of [a.page, b.page]) {
+    await p.goto(base + '/app/#/connect');
+    await p.waitForSelector('.heart');
+    assert.equal(await p.locator('.heart.red').count(), 0);
+  }
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  await a.page.context().close();
+  await b.page.context().close();
+});
+
 test('Pulse: moods, a private invitation, five short messages with identity protection, and a mutual proposal that begins an introduction', async () => {
   await freshMember('mia@example.test', 'Mia', 'woman');
   await freshMember('ned@example.test', 'Ned', 'man');
@@ -316,8 +351,20 @@ test('Pulse: moods, a private invitation, five short messages with identity prot
     await p.click('button:has-text("Share my mood")');
     await p.waitForSelector('text=You are open to talking');
   }
+  const rootMood = (p: typeof a.page) => p.evaluate(() => document.documentElement.style.getPropertyValue('--mood-color'));
+  assert.equal(await rootMood(a.page), '#42BFC4', 'the waveform takes the Curious color');
   await a.page.reload();
   await a.page.waitForSelector('.pulseperson:has-text("Ned")');
+  // Ned's ring shows HIS published mood, whatever Mia picks locally; a local pick is not published.
+  await a.page.click('button.mood:has-text("Happy")');
+  assert.equal(await rootMood(a.page), '#EAB83D');
+  assert.equal(await a.page.getAttribute('.pulseperson:has-text("Ned") .pulseavatar', 'data-mood'), 'curious');
+  assert.equal(await a.page.$eval('.pulseperson:has-text("Ned") .pulseavatar', (el: Element) => getComputedStyle(el).borderTopColor), 'rgb(66, 191, 196)');
+  await a.page.click('button[aria-pressed="false"]:has-text("Everyone")');
+  await a.page.waitForSelector('.pulseperson:has-text("Ned")');
+  await snap(a.page, '32b-pulse-moods');
+  await a.page.click('button.mood:has-text("Curious")');
+  assert.equal(await rootMood(a.page), '#42BFC4');
   await a.page.click('.pulseperson:has-text("Ned") a:has-text("Connect")');
   await a.page.waitForSelector('text=Five short messages each. Up to 15 minutes.');
   await a.page.click('button:has-text("Invite Ned")');
@@ -368,6 +415,6 @@ test('Content Studio: an editor publishes a new Discovery question that members 
   await snap(staff.page, '36-content-studio');
   const m = await signedIn('ivy@example.test', '/app/#/rooms', 390);
   await m.page.waitForSelector('a:has-text("Values & Purpose")');
-  assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /of 6 explored/);
+  assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /explored · \d+ new/);
   assert.deepEqual([...staff.errors, ...m.errors], []);
 });

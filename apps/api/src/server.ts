@@ -20,6 +20,8 @@ import { phase4Routes } from './phase4-routes.ts';
 import { exploreRoutes } from './explore-routes.ts';
 import { pulseRoutes } from './pulse-routes.ts';
 import { contentRoutes } from './content-routes.ts';
+import { discoveryRoutes } from './discovery-routes.ts';
+import type { DiscoveryAI } from '../../../packages/discovery/src/index.ts';
 
 /** One query for matchmaking candidates, shared by the matching job and the Pulse romantic path. */
 export const CANDIDATE_SQL = `SELECT a.id, p.date_of_birth AS "dateOfBirth", p.gender, p.seeking_genders AS "seekingGenders", p.city,
@@ -42,6 +44,8 @@ export interface ApiConfig {
   readonly now?: () => Date;
   /** Serve static front-end files, e.g. [{ prefix: '/app/', dir: '/abs/apps/web/public' }]. */
   readonly staticSites?: readonly { prefix: string; dir: string }[];
+  /** Optional adaptive-question provider (server-side credentials). Absent: reviewed questions only. */
+  readonly discoveryAI?: DiscoveryAI;
 }
 
 // ---- HTTP plumbing ------------------------------------------------------------------------------------------
@@ -518,7 +522,7 @@ export function createApi(config: ApiConfig): Server {
     },
   };
 
-  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers), exploreRoutes(helpers), pulseRoutes(helpers), contentRoutes(helpers));
+  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers), exploreRoutes(helpers), pulseRoutes(helpers), contentRoutes(helpers), discoveryRoutes({ ...helpers, ai: config.discoveryAI }));
 
   function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
     const exact = routes[`${method} ${path}`];

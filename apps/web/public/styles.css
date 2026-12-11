@@ -28,7 +28,6 @@ a { color: var(--purple); font-weight: 700; }
   padding: calc(10px + var(--safe-top)) 18px 12px; background: rgba(253, 250, 255, .94); backdrop-filter: blur(10px);
 }
 .logo { text-decoration: none; color: var(--purple); font-size: 31px; font-weight: 750; letter-spacing: -2px; line-height: 1.05; }
-.logo small { display: block; font-size: 8px; letter-spacing: 3px; margin-top: 4px; font-weight: 700; }
 #top-actions { display: flex; gap: 8px; }
 .round {
   position: relative; width: 44px; height: 44px; border-radius: 50%; background: #eee2f8; color: var(--purple);
@@ -248,14 +247,19 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 .bigheart.calm { background: radial-gradient(ellipse, #e6d4f7, transparent 68%); }
 
 /* ---------- Pulse signal: a travelling light along the wave ---------- */
-.pulsewave .wave-base { animation: none; opacity: .55; }
-.pulsewave .wave-signal { stroke-dasharray: 24 76; stroke-dashoffset: 100; animation: signalTravel 2.2s linear infinite; filter: drop-shadow(0 0 4px #f1b2ff); }
-.pulsewave .wave-dot { filter: drop-shadow(0 0 5px #fff); }
-.pulsehero .pulsewave { height: 65px; margin: 8px 0; filter: drop-shadow(0 0 8px #e5b5ff); }
+/* The viewer's mood color: registered so it can glide between moods instead of snapping. */
+@property --mood-color { syntax: '<color>'; inherits: true; initial-value: #A478E0; }
+:root { --mood-color: #A478E0; transition: --mood-color .9s ease; }
+.pulsewave { filter: drop-shadow(0 0 7px var(--mood-color)); }
+.pulsewave .wave-base { stroke: var(--mood-color); opacity: .75; }
+.pulsewave .wave-signal { stroke: color-mix(in srgb, var(--mood-color) 70%, white); stroke-dasharray: 24 76; stroke-dashoffset: 100; animation: signalTravel 2.2s linear infinite; filter: drop-shadow(0 0 5px var(--mood-color)); }
+.pulsewave .wave-dot { fill: color-mix(in srgb, var(--mood-color) 30%, white); filter: drop-shadow(0 0 6px var(--mood-color)); }
+.pulsehero .pulsewave { height: 65px; margin: 8px 0; filter: drop-shadow(0 0 9px var(--mood-color)); }
 @keyframes signalTravel { to { stroke-dashoffset: 0; } }
 .home-wave { display: inline-block; color: inherit; font-size: 18px; line-height: 0; margin-right: 4px; animation: homewave 1.4s ease-in-out infinite; text-shadow: 0 0 7px #c786ff; }
 @keyframes homewave { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.25); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
+  :root { transition: none; }
   .pulsewave .wave-signal { animation: none; stroke-dasharray: none; opacity: .8; }
   .pulsewave .wave-dot { display: none; }
   .home-wave { animation: none; }
@@ -286,13 +290,15 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 .moodgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .mood { border: 2px solid transparent; border-radius: 15px; padding: 9px 2px; font-size: 11px; font-weight: 700; color: #382344; min-height: 76px; background: var(--mood-bg, #e5d3f8); }
 .mood span { display: block; font-size: 25px; }
-.mood[aria-pressed="true"] { border-color: #7936ab; }
+.mood { transition: border-color .4s, box-shadow .4s; }
+.mood[aria-pressed="true"] { border-color: var(--card-mood, #A478E0); box-shadow: 0 0 0 1px var(--card-mood, #A478E0), 0 0 12px color-mix(in srgb, var(--card-mood, #A478E0) 50%, transparent); }
 .m-happy { --mood-bg: #f8e4b2; } .m-reflective { --mood-bg: #e5d3f8; } .m-talkative { --mood-bg: #d4e5fc; } .m-hopeful { --mood-bg: #d8eadf; }
 .m-relaxed { --mood-bg: #f6dfc6; } .m-inspired { --mood-bg: #f5d5e6; } .m-playful { --mood-bg: #f7d8d7; } .m-curious { --mood-bg: #dedaf5; }
 .pulseperson { background: #fff; border: 1px solid #e3d6ec; border-radius: 19px; padding: 13px; margin: 10px 0; }
 .pulserow { display: flex; align-items: center; gap: 10px; }
 .pulserow > div:nth-child(2) { flex: 1; min-width: 0; }
-.pulseavatar { width: 45px; height: 45px; border-radius: 50%; display: grid; place-items: center; color: #51257b; font-weight: 750; font-size: 20px; flex: none; background: var(--mood-bg, #e6d2f8); }
+.pulseavatar { width: 45px; height: 45px; border-radius: 50%; display: grid; place-items: center; color: #3e1c5e; font-weight: 750; font-size: 17px; flex: none; background: #efe4f9; border: 3px solid #d9c8e8; }
+.pulseavatar.ringed { border-color: var(--member-mood); background: color-mix(in srgb, var(--member-mood) 18%, white); box-shadow: 0 0 10px color-mix(in srgb, var(--member-mood) 45%, transparent); }
 .pulsemini { border: 1px solid #c9aadd; border-radius: 18px; padding: 8px 12px; background: #f0e4fa; color: #652599; font-weight: 700; font-size: 12px; text-decoration: none; min-height: 40px; }
 .pulseperson small { color: #386b51; }
 .pulsetimer { display: flex; justify-content: space-between; background: #eee2f8; color: var(--purple); border-radius: 15px; padding: 13px; font-weight: 700; margin: 10px 0; }
@@ -314,3 +320,29 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 .compose input { flex: 1; margin: 0; }
 .closed-card { background: #f3ecfa; border: 1px solid #dbc8e9; border-radius: 19px; padding: 15px; margin: 12px 0; }
 @media (prefers-reduced-motion: reduce) { .pulsewave path { animation: none; } }
+
+/* ---------- Discovery sessions and My Portrait ---------- */
+.disclaimer { background: #fff7ea; border: 1px solid #ead6b5; border-radius: 15px; padding: 10px 14px; margin: 10px 0; color: #5d4423; font-size: 13px; }
+.disclaimer summary { font-weight: 700; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.disclaimer p { color: inherit; }
+.card.question h1 { font-size: 23px; margin: 0; }
+.card.insight { background: linear-gradient(130deg, #f3e6fb, #fbeef4); border-color: #e2c9ee; }
+.card.portrait h2 { margin-top: 0; }
+.insightrow { border-top: 1px solid #e3d3ee; padding: 11px 0 4px; }
+.insightrow:first-of-type { border-top: 0; padding-top: 0; }
+.insightrow .basis { font-weight: 700; color: #6b3b8f; }
+.insightrow.tentative .basis { color: #6a5a75; font-style: italic; }
+.insightrow details summary { color: #542280; font-weight: 650; font-size: 13px; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.evidence { background: #fff; border-radius: 12px; padding: 9px 11px; margin: 6px 0; }
+.feedback { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 4px; }
+.chip { border: 1px solid #cdb5df; border-radius: 18px; padding: 6px 12px; min-height: 36px; background: #fff; color: #542280; font-weight: 650; font-size: 12px; }
+.chip[aria-pressed="true"] { background: #572380; color: #fff; border-color: #572380; }
+.pill.empty { opacity: .55; }
+.actions { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+.danger { color: #8f1238; border-color: #e3b3c3; }
+
+/* Mood tokens as classes (the content security policy forbids inline styles). Keep in step with MOOD_COLORS in app.js. */
+.m-happy { --tone: #EAB83D; } .m-reflective { --tone: #A478E0; } .m-talkative { --tone: #438DE1; } .m-hopeful { --tone: #45B981; }
+.m-relaxed { --tone: #C89265; } .m-inspired { --tone: #EB79B3; } .m-playful { --tone: #F28A49; } .m-curious { --tone: #42BFC4; }
+.mood { --card-mood: var(--tone); }
+.pulseavatar.ringed { --member-mood: var(--tone); }
