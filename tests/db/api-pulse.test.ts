@@ -266,23 +266,22 @@ test('Content Studio, rotating content, support resources, editable values and d
 
   const studio = await call('GET', '/v1/staff/content?kind=discovery_question', undefined, editor.token);
   assert.equal(studio.status, 200);
-  assert.equal(studio.body.items.length, 40);
+  assert.equal(studio.body.items.length, 88);
   const bad = await call('POST', '/v1/staff/content', { kind: 'discovery_question', room: 'values', body: { text: 'Hi', choices: ['One'], insight: '' } }, editor.token);
   assert.equal(bad.status, 422);
   const made = await call('POST', '/v1/staff/content', { kind: 'discovery_question', room: 'values',
     body: { text: 'What does a meaningful weekend look like?', choices: ['Rest', 'Service', 'Adventure'], insight: 'Weekends reveal priorities.' } }, editor.token);
   assert.equal(made.status, 201);
-  const count = async () => (await call('GET', '/v1/me/discovery', undefined, qa.token)).body.rooms.find((r: { id: string }) => r.id === 'values').questions.length;
-  assert.equal(await count(), 5, 'drafts are invisible to members');
+  const count = async () => (await call('GET', '/v1/me/discovery', undefined, qa.token)).body.rooms.find((r: { id: string }) => r.id === 'values').fresh;
+  assert.equal(await count(), 9, 'drafts are invisible to members (follow-ups wait for their parent)');
   await call('POST', `/v1/staff/content/${made.body.id}/status`, { status: 'published' }, editor.token);
-  assert.equal(await count(), 6);
-  const answered = await call('PUT', `/v1/me/discovery/answers/${made.body.key}`, { choice: 1 }, qa.token);
-  assert.equal(answered.status, 200, `${made.body.key}: ${answered.raw}`);
+  assert.equal(await count(), 10);
+  db.sql(`INSERT INTO discovery_answers (account_id, question_key, choice) VALUES ('${qa.id}', '${made.body.key}', 1);`);
   const change = await call('PUT', `/v1/staff/content/${made.body.id}`, { body: { text: 'What does a meaningful weekend look like?', choices: ['Rest', 'Service'], insight: 'Weekends reveal priorities.' } }, editor.token);
   assert.equal(change.status, 409, 'answer count cannot change once answered');
   await call('POST', `/v1/staff/content/${made.body.id}/status`, { status: 'retired' }, editor.token);
-  const d = (await call('GET', '/v1/me/discovery', undefined, qa.token)).body;
-  assert.ok(d.answers.some((a: { questionKey: string }) => a.questionKey === made.body.key), 'a retired question keeps the member’s answer');
+  const hist = (await call('GET', '/v1/me/discovery/history', undefined, qa.token)).body;
+  assert.ok(hist.answers.some((a: { key: string }) => a.key === made.body.key), 'a retired question keeps the member’s answer');
   assert.equal((await call('GET', `/v1/staff/content/${made.body.id}/revisions`, undefined, editor.token)).body.revisions.length, 3);
   assert.match(db.sqlError(`DELETE FROM content_revisions;`), /append-only/);
 
@@ -303,4 +302,53 @@ test('Content Studio, rotating content, support resources, editable values and d
 
   assert.equal((await call('POST', '/v1/me/devices', { platform: 'ios', token: 'apns-token-0123456789' }, qa.token)).status, 201);
   assert.equal(db.sql(`SELECT platform FROM device_tokens WHERE account_id = '${qa.id}';`), 'ios');
+});
+
+test('Pulse under concurrency: parallel sends never exceed five, retries are idempotent, limits hold across devices and mood changes', async () => {
+  const ivy = await member('Ivy', 'woman', 'Reno');
+  const jon = await member('Jon', 'man', 'Reno');
+  const moment = await openMoment(ivy, jon, 'curious');
+  // A second device for the same member, and a mood change mid-Moment: the count is per member, not per device or mood.
+  const login = await call('POST', '/v1/auth/login', { email: `ivy${seq - 1}@example.test`, password: 'a long enough password' });
+  const phone = login.body.token as string;
+  await call('PUT', '/v1/me/pulse/mood', { mood: 'playful' }, ivy.token);
+
+  const key = 'retry-key-0001';
+  const first = await call('POST', `/v1/me/pulse/moments/${moment}/messages`, { body: 'Hello from the first try' }, ivy.token, { 'idempotency-key': key });
+  assert.equal(first.status, 201, first.raw);
+  const retry = await call('POST', `/v1/me/pulse/moments/${moment}/messages`, { body: 'Hello from the first try' }, phone, { 'idempotency-key': key });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.id, first.body.id, 'a retried send returns the same message');
+
+  // Eight more sends race from two devices; only four more can land.
+  const bodies = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].map((w) => `Message number ${w} for you`);
+  const results = await Promise.all(bodies.map((b, i) =>
+    call('POST', `/v1/me/pulse/moments/${moment}/messages`, { body: b }, i % 2 ? phone : ivy.token, { 'idempotency-key': `race-key-${i}-abcd` })));
+  assert.equal(results.filter((r) => r.status === 201).length, 4, results.map((r) => r.status).join(','));
+  assert.ok(results.filter((r) => r.status !== 201).every((r) => r.status === 409));
+  assert.equal(db.sql(`SELECT count(*) FROM pulse_messages WHERE moment_id = '${moment}' AND sender_id = '${ivy.id}';`), '5');
+
+  // After a reload the stored state is unchanged.
+  const view = await pulse(phone);
+  assert.equal(view.moment.id, moment);
+  assert.equal(view.moment.messagesLeft, 0);
+  assert.equal(view.moment.messages.filter((m: { from: string }) => m.from === 'you').length, 5);
+});
+
+test('Pulse under concurrency: two invitations accepted at once create only one Moment', async () => {
+  const kim = await member('Kim', 'woman', 'Boise');
+  const leo = await member('Leo', 'man', 'Boise');
+  const max = await member('Max', 'man', 'Boise');
+  for (const m of [kim, leo, max]) await call('PUT', '/v1/me/pulse/mood', { mood: 'hopeful' }, m.token);
+  const refOf = async (viewer: string, name: string) => (await pulse(viewer)).people.find((p: { firstName: string }) => p.firstName === name).ref;
+  const a = await call('POST', '/v1/me/pulse/invitations', { ref: await refOf(leo.token, 'Kim') }, leo.token);
+  const b = await call('POST', '/v1/me/pulse/invitations', { ref: await refOf(max.token, 'Kim') }, max.token);
+  assert.equal(a.status, 201, a.raw);
+  assert.equal(b.status, 201, b.raw);
+  const [ra, rb] = await Promise.all([
+    call('POST', `/v1/me/pulse/invitations/${a.body.id}`, { action: 'accept' }, kim.token),
+    call('POST', `/v1/me/pulse/invitations/${b.body.id}`, { action: 'accept' }, kim.token),
+  ]);
+  assert.deepEqual([ra.status, rb.status].sort(), [200, 409]);
+  assert.equal(db.sql(`SELECT count(*) FROM pulse_moment_members WHERE account_id = '${kim.id}' AND is_active;`), '1');
 });

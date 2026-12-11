@@ -4,6 +4,7 @@
 
 import { ROOMS, POLLS, DAILY, DATE_PROMPTS, LABS, RESOURCES } from './discovery-data.js';
 import { findIdentityDetails, identityMessage } from './identity.js';
+import { discoveryHandle, revokeDiscoveryGrants } from './preview-discovery.js';
 
 const DAY = 86_400_000;
 const QUESTIONS = new Map(ROOMS.flatMap((r) => r.questions.map((q) => [q.key, { ...q, room: r.name }])));
@@ -81,6 +82,7 @@ function enterStage(stage) {
 }
 
 function closeMatch(reason) {
+  revokeDiscoveryGrants();
   if (!S.match) return;
   S.past.unshift({ id: `past-${S.past.length + 1}`, closedAt: new Date().toISOString(), reason,
     reached: ['unveiled', 'relationship'].includes(S.match.stage) ? 'unveiled' : S.match.letters.length ? 'love_letters' : 'introduced',
@@ -165,6 +167,13 @@ async function handle(method, path, body, headers = {}) {
   }
   const pulseOut = pulseHandle(method, path, body);
   if (pulseOut) return pulseOut;
+  const discoveryOut = discoveryHandle(method, path, body, { firstName: S.profile?.firstName, profile: S.profile, match: S.match, notify });
+  if (discoveryOut) return discoveryOut;
+  if (method === 'DELETE' && path === '/v1/me') {
+    if (String(body.password ?? '').length < 1) return fail(403, 'Please enter your password.');
+    setTimeout(() => location.reload(), 1500);
+    return ok({ deleted: true });
+  }
 
   switch (key) {
     case 'GET /v1/me/content/today': return ok({ dailyPrompt: DAILY[Math.floor(Date.now() / DAY) % DAILY.length], datePrompts: DATE_PROMPTS.slice(0, 4), lab: LABS[Math.floor(Date.now() / DAY) % LABS.length] });
@@ -184,11 +193,6 @@ async function handle(method, path, body, headers = {}) {
 
     case 'GET /v1/me/matching/status': return ok({ paused: S.paused, pausedByYou: S.paused, coolingOffUntil: null });
     case 'POST /v1/me/matching/pause': S.paused = true; clearTimeout(S.matchTimer); S.matchTimer = null; return ok({ paused: true });
-    case 'GET /v1/me/discovery': return ok({ rooms: ROOMS, answers: S.discovery, shareWithMatch: S.shareWithMatch });
-    case 'PUT /v1/me/discovery/sharing':
-      S.shareWithMatch = body.shareWithMatch === true;
-      S.discovery.forEach((a) => { a.shared = (body.shared ?? []).includes(a.questionKey); });
-      return ok({ saved: true });
     case 'GET /v1/me/match/discovery':
       if (!m || m.stage === 'offered') return ok({ available: false, shared: [] });
       return ok({ available: true, shared: DANIEL_SHARED.map(([k, c]) => { const q = QUESTIONS.get(k); return { room: q.room, question: q.text, answer: q.choices[c] }; }) });

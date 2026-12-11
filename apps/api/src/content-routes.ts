@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import type { RouteHelpers, Handler, Ctx } from './route-types.ts';
 import { HttpError } from './route-types.ts';
+import { lexicalIndex, fingerprint, REVIEW_BAND } from '../../../packages/discovery/src/index.ts';
 
 export const CONTENT_KINDS = ['discovery_question', 'daily_prompt', 'date_prompt', 'lab_scenario', 'support_resource'] as const;
 type Kind = (typeof CONTENT_KINDS)[number];
@@ -35,7 +36,10 @@ export function validateContent(kind: Kind, raw: unknown): Record<string, unknow
     return v.map((x: string) => x.trim());
   };
   let out: Record<string, unknown> = {};
-  if (kind === 'discovery_question') out = { text: str('text', 5, 200), choices: list('choices', 2, 6, 80), insight: str('insight', 5, 300) };
+  if (kind === 'discovery_question') {
+    out = { text: str('text', 5, 200), choices: list('choices', 2, 6, 80), insight: str('insight', 5, 300) };
+    if (Array.isArray(b['tags'])) out['tags'] = (b['tags'] as unknown[]).map((t) => (Array.isArray(t) ? t.filter((x) => typeof x === 'string' && /^[a-z_]+(:[a-z_]+)?$/.test(x)) : []));
+  }
   else if (kind === 'daily_prompt' || kind === 'date_prompt') out = { text: str('text', 5, 200) };
   else if (kind === 'lab_scenario') out = { scenario: str('scenario', 10, 400), choices: list('choices', 2, 6, 80), guidance: str('guidance', 10, 400) };
   else {
@@ -61,7 +65,63 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
     return requireStaff(ctx, permission, { type: 'content', ...(id ? { id } : {}) });
   }
 
+  async function discoveryMeta(input: Record<string, unknown>, body: Record<string, unknown>) {
+    const qtype = String(input['qtype'] ?? 'prompt');
+    if (!['prompt', 'followup', 'scenario', 'reflection', 'exercise'].includes(qtype)) throw new HttpError(422, 'validation_failed', 'Choose a question type.');
+    const subtopic = String(input['subtopic'] ?? 'general').toLowerCase().replace(/[^a-z_]/g, '_').slice(0, 30) || 'general';
+    let dependsOn: string | null = null;
+    if (qtype === 'followup') {
+      dependsOn = String(input['dependsOn'] ?? '');
+      const [p] = await q(`SELECT 1 FROM content_items WHERE kind = 'discovery_question' AND key = $1`, [dependsOn]);
+      if (!p) throw new HttpError(422, 'validation_failed', 'A follow-up needs the question it follows.');
+      if (!String(body['text']).includes('{answer}')) throw new HttpError(422, 'validation_failed', 'A follow-up should include {answer} where the member’s answer goes.');
+    }
+    return { subtopic, qtype, dependsOn };
+  }
+
+  /** Bank items that read like this one (for people to review — never decided automatically). */
+  async function nearDuplicates(id: string) {
+    const [me] = await q<{ text: string; room: string }>(`SELECT body ->> 'text' AS text, room FROM content_items WHERE id = $1`, [id]);
+    if (!me) return [];
+    const others = await q<{ id: string; key: string; text: string; status: string }>(
+      `SELECT id, key, body ->> 'text' AS text, status FROM content_items WHERE kind = 'discovery_question' AND id <> $1 AND status <> 'retired'`, [id]);
+    return others.map((o) => ({ ...o, score: lexicalIndex.closest(me.text, [o.text]).score }))
+      .filter((o) => o.score >= REVIEW_BAND).sort((a, b) => b.score - a.score).slice(0, 10)
+      .map((o) => ({ id: o.id, key: o.key, text: o.text, status: o.status, similarity: Math.round(o.score * 100) / 100 }));
+  }
+
   return {
+    'GET /v1/staff/content/:id/duplicates': async (ctx) => {
+      const id = ctx.params['id']!;
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'not_found', 'Not found.');
+      await staff(ctx, 'content:edit', id);
+      send(ctx.res, 200, { nearDuplicates: await nearDuplicates(id) });
+    },
+
+    'POST /v1/staff/content/:id/safety': async (ctx) => {
+      const id = ctx.params['id']!;
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'not_found', 'Not found.');
+      const actor = await staff(ctx, 'content:edit', id);
+      const note = typeof ctx.body['note'] === 'string' ? ctx.body['note'].trim().slice(0, 500) : '';
+      if (!note) throw new HttpError(422, 'validation_failed', 'Describe the safety concern.');
+      await q(`UPDATE content_items SET safety_note = $2, status = CASE WHEN status = 'published' THEN 'in_review' ELSE status END, updated_by = $3, updated_at = now() WHERE id = $1 RETURNING id`, [id, note, actor.accountId]);
+      send(ctx.res, 200, { flagged: true });
+    },
+
+    /** Aggregate engagement only. Counts under five members are hidden so nobody can be singled out. */
+    'GET /v1/staff/content/analytics': async (ctx) => {
+      await staff(ctx, 'content:edit');
+      const rows = await q<{ key: string; room: string; text: string; shown: string; answered: string; skipped: string }>(
+        `SELECT c.key, c.room, c.body ->> 'text' AS text,
+                count(DISTINCT e.account_id) FILTER (WHERE e.event = 'shown') AS shown,
+                count(DISTINCT e.account_id) FILTER (WHERE e.event = 'answered') AS answered,
+                count(DISTINCT e.account_id) FILTER (WHERE e.event = 'skipped') AS skipped
+           FROM content_items c LEFT JOIN discovery_events e ON e.question_key = c.key
+          WHERE c.kind = 'discovery_question' AND c.status = 'published' GROUP BY c.key, c.room, c.body ORDER BY c.room, c.key`);
+      const k = (n: string) => (Number(n) >= 5 ? Number(n) : null);
+      send(ctx.res, 200, { minimumGroup: 5, questions: rows.map((r) => ({ key: r.key, room: r.room, text: r.text, shown: k(r.shown), answered: k(r.answered), skipped: k(r.skipped) })) });
+    },
+
     // ---- Public: crisis resources must work even when signed out ----
 
     'GET /v1/support-resources': async (ctx) => {
@@ -101,6 +161,7 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
       if (kind && !(CONTENT_KINDS as readonly string[]).includes(kind)) throw new HttpError(422, 'validation_failed', 'Unknown content kind.');
       const items = await q(
         `SELECT c.id, c.kind, c.key, c.room, c.body, c.status, c.version, c.sort_order AS "sortOrder", c.updated_at AS "updatedAt",
+                c.subtopic, c.qtype, c.depends_on AS "dependsOn", c.origin, c.safety_note AS "safetyNote",
                 p.first_name AS "updatedBy",
                 (SELECT count(*) FROM discovery_answers d WHERE d.question_key = c.key) AS "answerCount"
            FROM content_items c LEFT JOIN profiles p ON p.account_id = c.updated_by
@@ -115,18 +176,22 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
       if (!(CONTENT_KINDS as readonly string[]).includes(kind)) throw new HttpError(422, 'validation_failed', 'Unknown content kind.');
       const body = validateContent(kind, ctx.body['body']);
       let room: string | null = null;
+      let meta: { subtopic: string | null; qtype: string | null; dependsOn: string | null } = { subtopic: null, qtype: null, dependsOn: null };
       if (kind === 'discovery_question') {
         room = String(ctx.body['room'] ?? '');
         const [r] = await q(`SELECT id FROM discovery_rooms WHERE id = $1`, [room]);
         if (!r) throw new HttpError(422, 'validation_failed', 'Choose a Discovery Room.');
+        meta = await discoveryMeta(ctx.body, body);
+        body['schema'] = meta.qtype === 'exercise' ? 'exercise' : 'choice_text';
       }
       const slug = String(body['text'] ?? body['scenario'] ?? body['name'] ?? 'item').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'item';
       const key = `${room ? `${room}.` : ''}${slug}_${Date.now().toString(36).slice(-4)}`;
       const [row] = await q<{ id: string }>(
-        `INSERT INTO content_items (kind, key, room, body, status, updated_by, published_at, sort_order)
-         VALUES ($1, $2, $3, $4::jsonb, 'draft', $5, NULL, 1000) RETURNING id`, [kind, key, room, JSON.stringify(body), actor.accountId]);
+        `INSERT INTO content_items (kind, key, room, body, status, updated_by, published_at, sort_order, subtopic, qtype, depends_on, fingerprint)
+         VALUES ($1, $2, $3, $4::jsonb, 'draft', $5, NULL, 1000, $6, $7, $8, $9) RETURNING id`,
+        [kind, key, room, JSON.stringify(body), actor.accountId, meta.subtopic, meta.qtype, meta.dependsOn, kind === 'discovery_question' ? fingerprint(String(body['text'])) : null]);
       await q(`INSERT INTO audit_events (actor_id, action, subject_type, subject_id, allowed) VALUES ($1, 'content:created', 'content', $2, true) RETURNING id`, [actor.accountId, row!.id]);
-      send(ctx.res, 201, { id: row!.id, key, status: 'draft' });
+      send(ctx.res, 201, { id: row!.id, key, status: 'draft', nearDuplicates: kind === 'discovery_question' ? await nearDuplicates(row!.id) : [] });
     },
 
     'PUT /v1/staff/content/:id': async (ctx) => {
@@ -143,8 +208,10 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
         if (Number(n?.n ?? 0) > 0) throw new HttpError(409, 'answers_exist', 'Members have answered this question. Keep the same number of answers, or retire it and create a new one.');
       }
       // An edit to published content goes back to draft until someone publishes it again.
+      if (item.kind === 'discovery_question') body['schema'] = item.body['schema'] ?? 'choice_text';
       await q(`UPDATE content_items SET body = $2::jsonb, version = version + 1, status = CASE WHEN status = 'retired' THEN 'retired' ELSE 'draft' END,
-                      updated_by = $3, updated_at = now() WHERE id = $1 RETURNING id`, [id, JSON.stringify(body), actor.accountId]);
+                      fingerprint = CASE WHEN kind = 'discovery_question' THEN $4 ELSE fingerprint END,
+                      updated_by = $3, updated_at = now() WHERE id = $1 RETURNING id`, [id, JSON.stringify(body), actor.accountId, fingerprint(String(body['text'] ?? ''))]);
       await q(`INSERT INTO audit_events (actor_id, action, subject_type, subject_id, allowed) VALUES ($1, 'content:edited', 'content', $2, true) RETURNING id`, [actor.accountId, id]);
       send(ctx.res, 200, { saved: true, status: item.status === 'retired' ? 'retired' : 'draft' });
     },
@@ -154,7 +221,12 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
       if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'not_found', 'Not found.');
       const actor = await staff(ctx, 'content:publish', id);
       const status = String(ctx.body['status'] ?? '');
-      if (!['published', 'retired', 'draft'].includes(status)) throw new HttpError(422, 'validation_failed', 'Status must be published, retired or draft.');
+      if (!['published', 'retired', 'draft', 'in_review'].includes(status)) throw new HttpError(422, 'validation_failed', 'Status must be draft, in review, published or retired.');
+      if (status === 'published') {
+        const [flag] = await q<{ safety_note: string | null }>(`SELECT safety_note FROM content_items WHERE id = $1`, [id]);
+        if (flag?.safety_note && ctx.body['safetyCleared'] !== true) throw new HttpError(409, 'safety_review', 'This item has a safety note. Clear it before publishing.');
+        if (ctx.body['safetyCleared'] === true) await q(`UPDATE content_items SET safety_note = NULL WHERE id = $1 RETURNING id`, [id]);
+      }
       const rows = await q(`UPDATE content_items SET status = $2, updated_by = $3, updated_at = now(),
                                    published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END
                              WHERE id = $1 RETURNING id`, [id, status, actor.accountId]);
@@ -196,21 +268,4 @@ export function contentRoutes(h: RouteHelpers): Record<string, Handler> {
       send(ctx.res, 200, { removed: true });
     },
   };
-}
-
-/** Discovery Rooms for one member: published questions (plus any they answered that were later retired), in a daily rotating order. */
-export async function discoveryFor(h: RouteHelpers, accountId: string): Promise<LiveRoom[]> {
-  const rooms = await h.q<{ id: string; name: string; tagline: string }>(`SELECT id, name, tagline FROM discovery_rooms ORDER BY sort_order`);
-  const qs = await h.q<{ key: string; room: string; body: { text: string; choices: string[]; insight: string }; status: string; sort_order: number }>(
-    `SELECT c.key, c.room, c.body, c.status, c.sort_order FROM content_items c
-      WHERE c.kind = 'discovery_question'
-        AND (c.status = 'published' OR (c.status = 'retired' AND EXISTS (SELECT 1 FROM discovery_answers d WHERE d.account_id = $1 AND d.question_key = c.key)))`,
-    [accountId]);
-  const today = day(h.now());
-  return rooms.map((r) => ({
-    ...r,
-    questions: qs.filter((x) => x.room === r.id)
-      .sort((a, b) => rank(accountId, today, a.key) - rank(accountId, today, b.key))
-      .map((x) => ({ key: x.key, room: x.room, status: x.status, ...x.body })),
-  }));
 }
