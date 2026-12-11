@@ -58,7 +58,7 @@ async function desktop(): Promise<Page> {
   return ctx.newPage();
 }
 async function login(page: Page, email: string, path = '/app/', password = DEMO_PASSWORD) {
-  await page.goto(base + path);
+  await page.goto(base + (path === '/app/' ? '/app/#/signin' : path));
   await page.fill('input[name="email"]', email);
   await page.fill('input[name="password"]', password);
   await page.click('button[type="submit"]');
@@ -91,6 +91,9 @@ try {
   // ---------------- Signing up ----------------
   const nia = await phone();
   await nia.goto(base + '/app/');
+  await nia.waitForSelector('.w-primary');
+  await shot(nia, 'm00-welcome');
+  await nia.goto(base + '/app/#/signin');
   await shot(nia, 'm01-sign-in');
   await press(nia, 'text=New here? Create an account');
   await shot(nia, 'm02-create-account');
