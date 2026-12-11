@@ -346,3 +346,71 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 .m-relaxed { --tone: #C89265; } .m-inspired { --tone: #EB79B3; } .m-playful { --tone: #F28A49; } .m-curious { --tone: #42BFC4; }
 .mood { --card-mood: var(--tone); }
 .pulseavatar.ringed { --member-mood: var(--tone); }
+
+/* ---------- Welcome (approved design: Approved_Welcome_Reference.webp) ----------
+   Everything is measured in --u, one pixel of the 941 × 1672 reference at the current screen height, so text and
+   buttons sit over the same parts of the photograph as in the approved image. The column never gets wider than
+   the photograph's proportions; on desktop it is centred on the same deep plum. */
+@font-face { font-family: 'Crimson Text'; font-weight: 600; font-style: normal; font-display: swap; src: url('assets/fonts/crimson-text-600.woff') format('woff'); }
+@font-face { font-family: 'Crimson Text'; font-weight: 600; font-style: italic; font-display: swap; src: url('assets/fonts/crimson-text-600-italic.woff') format('woff'); }
+@font-face { font-family: 'DM Sans'; font-weight: 100 1000; font-style: normal; font-display: swap; src: url('assets/fonts/dm-sans-variable.woff') format('woff'); }
+
+body.welcome-mode { max-width: none; background: #390930; }
+body.welcome-mode .appbar, body.welcome-mode .tabs, body.welcome-mode .skip { display: none; }
+body.welcome-mode main { padding: 0; animation: none; }
+body.welcome-mode main.enter > * { animation: none; } /* the approved screen does not animate */
+.welcome {
+  --h: 100vh; --cw: min(100vw, calc(var(--h) * 941 / 1672)); --u: calc(var(--h) / 1672);
+  /* Type follows the photo, but never fills more of the visible width than the reference does (+8%). */
+  --f: min(var(--u), calc(var(--cw) * 1.08 / 941), calc((var(--cw) - 20px) / 760));
+  position: fixed; inset: 0; overflow: hidden auto; background: #390930; color: #fff;
+  font-family: 'DM Sans', var(--sans); -webkit-font-smoothing: antialiased;
+}
+@supports (height: 100dvh) { .welcome { --h: 100dvh; } }
+.welcome-stage { position: relative; height: var(--h); min-height: 100%; }
+.welcome-stage::before { /* the column the photograph fills */
+  content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: var(--cw); transform: translateX(-50%); background: #390930;
+}
+.welcome-photo {
+  position: absolute; top: 0; left: 50%; height: var(--h); width: calc(var(--u) * 941); max-width: none;
+  transform: translateX(-50%); object-fit: cover; object-position: center top;
+  clip-path: inset(0 calc((var(--u) * 941 - var(--cw)) / 2));
+}
+.welcome-mark {
+  position: absolute; left: 0; right: 0; top: max(calc(var(--u) * 30), calc(var(--safe-top) + 6px)); margin: 0; text-align: center;
+  font: 600 calc(var(--f) * 123)/1 'Crimson Text', var(--serif); letter-spacing: -0.035em; color: #fff;
+  text-shadow: 0 1px 12px rgb(40 0 40 / 18%);
+}
+.welcome-copy {
+  /* Anchored to the bottom like the reference (its footer ends 90 px above the edge); at the reference's
+     proportions the headline then starts exactly at y = 817. */
+  position: absolute; left: 50%; bottom: max(calc(var(--u) * 90), calc(var(--safe-bottom) + 14px)); transform: translateX(-50%);
+  width: min(calc(var(--u) * 765), calc(var(--cw) - 32px)); text-align: center;
+}
+.welcome h1 { margin: 0; font-weight: 600; font-family: 'Crimson Text', var(--serif); line-height: 1; }
+.w-connect { display: block; font-size: calc(var(--f) * 153); letter-spacing: -0.03em; color: #fff; text-shadow: 0 2px 18px rgb(40 0 40 / 22%); }
+.w-intent { display: block; margin-top: calc(var(--f) * -33); font-size: calc(var(--f) * 159); font-style: italic; letter-spacing: -0.02em; color: #cc8ef9; }
+.w-sub { margin: calc(var(--u) * 4) 0 0; font-size: calc(var(--f) * 44); line-height: 1.11; font-weight: 400; color: #fff; }
+.w-primary, .w-secondary {
+  display: flex; align-items: center; justify-content: center; gap: 0.32em; box-sizing: border-box; text-decoration: none; border-radius: 999px;
+  /* The reference's buttons fill 81% of the visible photograph's width. */
+  width: min(100%, calc(var(--cw) * 0.813), calc(var(--u) * 765)); margin-left: auto; margin-right: auto;
+  min-height: 44px;
+}
+.w-primary {
+  margin-top: calc(var(--u) * 66); height: calc(var(--u) * 110); font-size: calc(var(--f) * 46); font-weight: 650; color: #3b1146;
+  background: linear-gradient(180deg, #f5dcfe 0%, #ecc6fc 100%); box-shadow: 0 0 calc(var(--u) * 34) rgb(222 170 250 / 22%);
+}
+.w-secondary {
+  margin-top: calc(var(--u) * 29); height: calc(var(--u) * 106); font-size: calc(var(--f) * 38.6); font-weight: 400; color: #fff;
+  border: max(1px, calc(var(--u) * 2.4)) solid rgb(255 255 255 / 88%); background: transparent;
+}
+.w-foot { margin: calc(var(--u) * 33) 0 0; font-size: calc(var(--f) * 33); line-height: 1.2; color: rgb(255 255 255 / 92%); }
+.w-dot { margin: 0 0.45em; }
+.w-primary:focus-visible, .w-secondary:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.w-primary:hover { background: linear-gradient(180deg, #f8e6ff 0%, #f0d0fd 100%); }
+.w-secondary:hover { background: rgb(255 255 255 / 8%); }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* A phone held sideways: keep everything reachable by letting the page scroll rather than shrinking text. */
+  .welcome { --h: 760px; }
+}
