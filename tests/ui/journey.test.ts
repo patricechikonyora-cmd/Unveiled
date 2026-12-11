@@ -130,6 +130,60 @@ test('welcome: approved design at 360, 390 and 430 wide; both buttons, keyboard,
   await ctx.close();
 });
 
+test('staging: invite code on sign-up, test-version flag, and resetting a password from the emailed link', async () => {
+  const mails: { to: string; text: string }[] = [];
+  const stagingServer: Server = createApi({
+    db: new PsqlDb(db.url), sessionPepper: 'ui-test-pepper-0123456789', secureCookies: false, authRateLimit: 100,
+    staticSites: [{ prefix: '/app/', dir: join(root, 'apps/web/public') }],
+    staging: true, inviteCode: 'roses-and-letters', publicUrl: 'https://unveiled-staging.example.test',
+    mailer: { async send(m) { mails.push(m); } },
+  });
+  await new Promise<void>((r) => stagingServer.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(stagingServer.address() as AddressInfo).port}`;
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e: Error) => errors.push(e.message));
+  await page.goto(at + '/app/');
+  await page.waitForSelector('.w-primary');
+  assert.equal(await page.textContent('.stagingflag'), 'Test version');
+  await page.click('.w-primary');
+  await page.waitForSelector('#invite');
+  await page.fill('#email', 'tess@example.test');
+  await page.fill('#password', 'a long enough password');
+  await page.fill('#dob', '1994-05-05');
+  await page.fill('#invite', 'wrong-code');
+  await page.check('input[name="terms"]');
+  await page.click('button:has-text("Create account")');
+  await page.waitForSelector('text=Please enter the invite code you were given.');
+  await page.fill('#invite', 'roses-and-letters');
+  await page.click('button:has-text("Create account")');
+  await page.waitForSelector('text=Tell us who you are');
+  await snap(page, '90-staging-onboarding');
+  // Sign out, then reset the password from the emailed link.
+  await ctx.clearCookies();
+  await page.goto(at + '/app/#/signin');
+  await page.click('text=Forgot your password?');
+  await page.fill('#remail', 'tess@example.test');
+  await page.click('button:has-text("Send reset link")');
+  await page.waitForSelector('text=If that address has an account');
+  assert.equal(mails.length, 1);
+  const path = /\/app\/#\/reset\/[A-Za-z0-9_-]+/.exec(mails[0]!.text)![0];
+  await page.goto(at + path);
+  await page.fill('#np', 'a fresh long password');
+  await page.fill('#np2', 'a fresh long password');
+  await page.click('button:has-text("Change password")');
+  await page.waitForSelector('text=Welcome back.');
+  await page.fill('input[name="email"]', 'tess@example.test');
+  await page.fill('input[name="password"]', 'a fresh long password');
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('text=Tell us who you are');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  stagingServer.closeAllConnections?.();
+  await new Promise((r) => stagingServer.close(r));
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();

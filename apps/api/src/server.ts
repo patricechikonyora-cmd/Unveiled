@@ -335,12 +335,12 @@ export function createApi(config: ApiConfig): Server {
       const token = typeof body['token'] === 'string' ? body['token'].trim() : '';
       const password = validatePassword(body['password']);
       if (!password.ok) throw new HttpError(422, 'validation_failed', 'Please choose a stronger password.', password.errors);
-      if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new HttpError(404, 'not_found', 'This reset link has expired or was already used. Request a new one.');
+      if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new HttpError(404, 'reset_link_invalid', 'This reset link has expired or was already used. Request a new one.');
       const hash = await hashPassword(password.value);
       try {
         await q(`SELECT use_password_reset($1, $2)`, [hashSessionToken(token, sessionPepper), hash]);
       } catch (e) {
-        if (e instanceof DbError && e.code === 'P0002') throw new HttpError(404, 'reset_link_invalid', 'This reset link has expired or was already used. Request a new one.');
+        if (e instanceof HttpError && e.status === 404) throw new HttpError(404, 'reset_link_invalid', 'This reset link has expired or was already used. Request a new one.');
         throw e;
       }
       send(res, 200, { message: 'Your password has been changed. Please sign in again.' });

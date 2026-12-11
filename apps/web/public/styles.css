@@ -414,3 +414,9 @@ body.welcome-mode main.enter > * { animation: none; } /* the approved screen doe
   /* A phone held sideways: keep everything reachable by letting the page scroll rather than shrinking text. */
   .welcome { --h: 760px; }
 }
+
+/* Test environments only (the server reports staging: true). Small, always visible, never in the way of taps. */
+.stagingflag { position: fixed; top: calc(var(--safe-top) + 4px); left: 50%; transform: translateX(-50%); z-index: 100; pointer-events: none;
+  font: 700 10px/1 var(--sans); letter-spacing: .04em; color: #4a2a00; background: #ffd98a; border-radius: 999px; padding: 4px 9px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%); }
+body.welcome-mode .stagingflag { top: auto; bottom: calc(var(--safe-bottom) + 6px); }
