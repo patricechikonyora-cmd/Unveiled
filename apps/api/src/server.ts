@@ -10,7 +10,7 @@ import {
   hashPassword, verifyPassword, createSession, hashSessionToken, authorize, type Permission,
 } from '../../../packages/auth/src/index.ts';
 import {
-  validateEmail, validatePassword, validateDateOfBirth, validateProfileInput, screenLetter,
+  validateEmail, validatePassword, validateDateOfBirth, validateProfileInput, screenPreUnveiling,
 } from '../../../packages/validation/src/index.ts';
 import { viewDecisions, type Actor, type Role, type AccountStatus } from '../../../packages/domain/src/index.ts';
 import { allocateMatches, DIMENSIONS, pairKey, type Candidate } from '../../../packages/matching/src/index.ts';
@@ -18,6 +18,19 @@ import { HttpError, type Ctx, type Handler, type RouteHelpers } from './route-ty
 import { phase3Routes, dateViewFor } from './phase3-routes.ts';
 import { phase4Routes } from './phase4-routes.ts';
 import { exploreRoutes } from './explore-routes.ts';
+import { pulseRoutes } from './pulse-routes.ts';
+import { contentRoutes } from './content-routes.ts';
+
+/** One query for matchmaking candidates, shared by the matching job and the Pulse romantic path. */
+export const CANDIDATE_SQL = `SELECT a.id, p.date_of_birth AS "dateOfBirth", p.gender, p.seeking_genders AS "seekingGenders", p.city,
+                p.country_code AS "countryCode", p.intent, mp.age_min AS "ageMin", mp.age_max AS "ageMax",
+                coalesce(a.matching_eligible_since, a.created_at) AS "waitingSince",
+                (SELECT coalesce(json_object_agg(key, value), '{}') FROM member_attributes WHERE account_id = a.id) AS attributes,
+                (SELECT coalesce(json_object_agg(key, value), '{}') FROM non_negotiables WHERE account_id = a.id) AS "nonNegotiables",
+                (SELECT coalesce(json_object_agg(question_key, json_build_object(
+                   'dimension', dimension, 'value', value, 'importance', importance)), '{}')
+                   FROM compatibility_answers WHERE account_id = a.id) AS answers
+           FROM accounts a JOIN profiles p ON p.account_id = a.id JOIN match_preferences mp ON mp.account_id = a.id`;
 
 export interface ApiConfig {
   readonly db: Db;
@@ -204,15 +217,52 @@ export function createApi(config: ApiConfig): Server {
     return rows[0] ?? null;
   }
 
+  /** The member's own recent letter text, so contact details split across letters are still caught. */
+  async function ownLetterText(matchId: string, accountId: string): Promise<string[]> {
+    const rows = await q<{ t: string }>(
+      `SELECT t FROM (SELECT question AS t, asked_at AS at FROM love_letters WHERE match_id = $1 AND asker_id = $2
+                      UNION ALL SELECT answer, answered_at FROM love_letters WHERE match_id = $1 AND asker_id <> $2 AND answer IS NOT NULL) x
+        ORDER BY at DESC LIMIT 2`, [matchId, accountId]);
+    return rows.map((r) => r.t).reverse();
+  }
+
   async function requireMatch(ctx: Ctx) {
     const actor = await requireActor(ctx);
     if (actor.status === 'suspended' || actor.status === 'deleted') throw new HttpError(403, 'forbidden', 'Account restricted.');
     const match = await activeMatchFor(actor.accountId);
-    if (!match) throw new HttpError(404, 'no_active_match', 'You do not have an active match.');
+    if (!match) throw new HttpError(404, 'no_active_match', 'This connection has closed.');
+    // Stale-request guard: an app that was showing an older (closed) connection must never act on a newer one.
+    const expected = ctx.req.headers['x-match-id'];
+    if (typeof expected === 'string' && expected && expected !== match.match_id) {
+      throw new HttpError(409, 'stale_match', 'This connection has changed. Your screen has been refreshed.');
+    }
     return { actor, match };
   }
 
-  const helpers: RouteHelpers = { q, requireActor, requireMatch, requireStaff, send, now };
+  /**
+   * Screens pre-unveiling text. On a hit, records a content-free interception and refuses with 422 so the
+   * member can edit and resend. Nothing is stored or delivered.
+   */
+  async function screenText(actor: Actor, context: string, raw: unknown, max: number, recent: readonly string[] = []): Promise<string> {
+    const r = screenPreUnveiling(raw, max, recent);
+    if (r.ok) return r.value!;
+    if (r.identity.length) {
+      await q(`SELECT record_identity_interception($1, $2, $3::text[])`,
+        [actor.accountId, context, `{${r.identity.map((f) => f.kind).join(',')}}`]);
+      throw new HttpError(422, 'identity_protected', r.errors[0]!, [...r.errors]);
+    }
+    throw new HttpError(422, 'letter_rejected', r.errors[0]!, [...r.errors]);
+  }
+
+  /** Matchmaking candidates in the same shape the matching engine uses. */
+  async function loadCandidates(ids: readonly string[]): Promise<Candidate[]> {
+    if (!ids.length) return [];
+    const rows = await q<Omit<Candidate, 'waitingSince'> & { waitingSince: string }>(
+      `${CANDIDATE_SQL} WHERE a.id = ANY($1::uuid[])`, [`{${ids.join(',')}}`]);
+    return rows.map((c) => ({ ...c, waitingSince: new Date(c.waitingSince) }));
+  }
+
+  const helpers: RouteHelpers = { q, requireActor, requireMatch, requireStaff, send, now, screenText, loadCandidates, db: config.db };
 
   // ---- Routes -----------------------------------------------------------------------------------------------
 
@@ -349,6 +399,13 @@ export function createApi(config: ApiConfig): Server {
       const decisionStage = ['offered', 'first_date_decision', 'post_date_decision'].includes(m.stage);
       send(ctx.res, 200, {
         match: {
+          matchId: m.match_id,
+          // An introduction that began in Pulse: they already know each other's first name; the age is shown too.
+          known: (m.introduction as { source?: string } | null)?.source === 'pulse'
+            ? (await q<{ first_name: string; age: number }>(
+              `SELECT first_name, date_part('year', age(date_of_birth))::int AS age FROM profiles WHERE account_id = $1`, [m.other_id]))
+              .map((r) => ({ firstName: r.first_name, age: Number(r.age) }))[0] ?? null
+            : null,
           stage: m.stage,
           respondBy: m.stage_deadline,
           introduction: m.introduction,
@@ -377,17 +434,15 @@ export function createApi(config: ApiConfig): Server {
 
     'POST /v1/me/match/questions': async (ctx) => {
       const { actor, match } = await requireMatch(ctx);
-      const text = screenLetter(ctx.body['question'], 500);
-      if (!text.ok) throw new HttpError(422, 'letter_rejected', text.errors[0]!, text.errors);
-      const [r] = await q<{ ask_question: number }>(`SELECT ask_question($1, $2, $3)`, [match.match_id, actor.accountId, text.value]);
+      const value = await screenText(actor, 'love_letter', ctx.body['question'], 500, await ownLetterText(match.match_id, actor.accountId));
+      const [r] = await q<{ ask_question: number }>(`SELECT ask_question($1, $2, $3)`, [match.match_id, actor.accountId, value]);
       send(ctx.res, 201, { questionNumber: r!.ask_question });
     },
 
     'POST /v1/me/match/answers': async (ctx) => {
       const { actor, match } = await requireMatch(ctx);
-      const text = screenLetter(ctx.body['answer'], 1500);
-      if (!text.ok) throw new HttpError(422, 'letter_rejected', text.errors[0]!, text.errors);
-      const [r] = await q<{ answer_question: string }>(`SELECT answer_question($1, $2, $3)`, [match.match_id, actor.accountId, text.value]);
+      const value = await screenText(actor, 'love_letter', ctx.body['answer'], 1500, await ownLetterText(match.match_id, actor.accountId));
+      const [r] = await q<{ answer_question: string }>(`SELECT answer_question($1, $2, $3)`, [match.match_id, actor.accountId, value]);
       send(ctx.res, 200, { stage: r!.answer_question });
     },
 
@@ -432,15 +487,7 @@ export function createApi(config: ApiConfig): Server {
     'POST /v1/staff/matching/run': async (ctx) => {
       await requireStaff(ctx, 'matching:run', { type: 'matching_batch' });
       const pool = await q<Omit<Candidate, 'waitingSince'> & { waitingSince: string }>(
-        `SELECT a.id, p.date_of_birth AS "dateOfBirth", p.gender, p.seeking_genders AS "seekingGenders", p.city,
-                p.country_code AS "countryCode", p.intent, mp.age_min AS "ageMin", mp.age_max AS "ageMax",
-                coalesce(a.matching_eligible_since, a.created_at) AS "waitingSince",
-                (SELECT coalesce(json_object_agg(key, value), '{}') FROM member_attributes WHERE account_id = a.id) AS attributes,
-                (SELECT coalesce(json_object_agg(key, value), '{}') FROM non_negotiables WHERE account_id = a.id) AS "nonNegotiables",
-                (SELECT coalesce(json_object_agg(question_key, json_build_object(
-                   'dimension', dimension, 'value', value, 'importance', importance)), '{}')
-                   FROM compatibility_answers WHERE account_id = a.id) AS answers
-           FROM accounts a JOIN profiles p ON p.account_id = a.id JOIN match_preferences mp ON mp.account_id = a.id
+        `${CANDIDATE_SQL}
           WHERE a.status = 'active'
             AND (a.matching_paused_until IS NULL OR a.matching_paused_until < now())
             AND NOT EXISTS (SELECT 1 FROM match_participants x WHERE x.account_id = a.id AND x.is_active)`);
@@ -471,7 +518,7 @@ export function createApi(config: ApiConfig): Server {
     },
   };
 
-  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers), exploreRoutes(helpers));
+  Object.assign(routes, phase3Routes(helpers), phase4Routes(helpers), exploreRoutes(helpers), pulseRoutes(helpers), contentRoutes(helpers));
 
   function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
     const exact = routes[`${method} ${path}`];

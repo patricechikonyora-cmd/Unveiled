@@ -21,6 +21,8 @@ export const PERMISSIONS = [
   'matching:run',                // run the matching batch and the stage-expiry job
   'weddings:read_referrals',     // couples who BOTH consented to EverVow Weddings contact
   'stories:read',                // couples who BOTH consented to share their story
+  'content:edit',                // Content Studio: draft and edit Discovery, prompts, scenarios, resources
+  'content:publish',             // Content Studio: publish or retire content members will see
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -34,8 +36,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   moderator: ['moderation:review_content'],
   verifier: ['verification:review'],
   safety: ['safety:read_reports', 'safety:restrict_account'],
-  admin: ['staff:manage_roles', 'metrics:read_aggregate', 'matching:run', 'stories:read'],
+  admin: ['staff:manage_roles', 'metrics:read_aggregate', 'matching:run', 'stories:read', 'content:edit', 'content:publish'],
   weddings: ['weddings:read_referrals'],
+  content: ['content:edit', 'content:publish'],
 };
 
 /** Permissions that expose personal data or restrict members: require a stated reason and an audit record. */

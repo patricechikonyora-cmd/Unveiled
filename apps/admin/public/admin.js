@@ -55,6 +55,7 @@ const AREAS = [
   { id: 'weddings', label: 'EverVow Weddings', roles: ['weddings'], render: weddingsArea },
   { id: 'ops', label: 'Matching and jobs', roles: ['admin'], render: opsArea },
   { id: 'stories', label: 'Shared stories', roles: ['admin'], render: storiesArea },
+  { id: 'content', label: 'Content Studio', roles: ['content', 'admin'], render: contentArea },
 ];
 
 async function render() {
@@ -148,7 +149,13 @@ async function safetyArea() {
       h('td', {}, a.memberFirstName ?? '—'),
       h('td', {}, a.trustedContact ? [a.trustedContact.name, h('br'), a.trustedContact.phone ?? '', ' ', a.trustedContact.email ?? ''] : h('span', { class: 'muted' }, 'None given')),
       h('td', {}, a.date ? [a.date.venue, h('br'), fmt(a.date.startsAt)] : '—'),
-      h('td', {}, a.notes ?? ''),
+      h('td', {}, a.notes ?? '', a.pulseMomentId ? h('div', {}, h('button', { class: 'secondary', onclick: async (ev) => {
+        try {
+          const { messages } = await api('GET', `/v1/staff/safety/pulse/${a.pulseMomentId}`);
+          ev.target.replaceWith(h('ol', { class: 'transcript', 'aria-label': 'Reported Pulse conversation' },
+            messages.length ? messages.map((m) => h('li', {}, h('strong', {}, `${m.from}: `), m.body, h('span', { class: 'muted' }, ` ${fmt(m.sentAt)}`))) : h('li', { class: 'muted' }, 'No messages.')));
+        } catch (e) { toast(e.message); }
+      } }, 'Read reported conversation')) : null),
       h('td', {}, h('form', { onsubmit: act((ev) => { const f = new FormData(ev.target); return api('POST', `/v1/staff/safety/alerts/${a.id}`, { status: ev.submitter.value, notes: f.get('notes') || undefined }); }, 'Alert updated.') },
         h('textarea', { name: 'notes', 'aria-label': 'Notes', placeholder: 'What you did' }),
         a.status === 'open' ? h('button', { type: 'submit', name: 's', value: 'acknowledged', class: 'secondary' }, 'Acknowledge') : null,
@@ -204,3 +211,52 @@ async function storiesArea() {
 }
 
 render().catch((e) => main.replaceChildren(h('h1', {}, 'Portal unavailable'), h('p', {}, e.message)));
+
+// ---------- Content Studio ----------
+// Draft → publish → retire. Members only see published content. Every save keeps a revision.
+
+const KIND_LABELS = { discovery_question: 'Discovery questions', daily_prompt: 'Daily prompts', date_prompt: 'Date conversation prompts',
+  lab_scenario: 'Relationship Lab', support_resource: 'Support resources' };
+let contentKind = 'discovery_question';
+
+function contentFields(kind, body = {}, rooms = [], room = '') {
+  const area = (name, label, value, rows = 2) => h('label', {}, label, h('textarea', { name, rows, required: true }, value ?? ''));
+  const input = (name, label, value, extra = {}) => h('label', {}, label, h('input', { name, value: value ?? '', ...extra }));
+  if (kind === 'discovery_question') return [
+    room === null ? null : h('label', {}, 'Room', h('select', { name: 'room', required: true }, rooms.map((r) => h('option', { value: r.id, selected: r.id === room }, r.name)))),
+    area('text', 'Question', body.text), area('choices', 'Answers (one per line)', (body.choices ?? []).join('\n'), 4), area('insight', 'Insight shown after answering', body.insight)];
+  if (kind === 'daily_prompt' || kind === 'date_prompt') return [area('text', 'Prompt', body.text)];
+  if (kind === 'lab_scenario') return [area('scenario', 'Scenario', body.scenario, 3), area('choices', 'Answers (one per line)', (body.choices ?? []).join('\n'), 4), area('guidance', 'Guidance', body.guidance, 3)];
+  return [input('country', 'Country code (or * for everywhere)', body.country, { required: true, maxlength: 2 }), input('name', 'Organisation', body.name, { required: true }),
+    input('contact', 'How to reach them', body.contact, { required: true }), input('url', 'Website (https://…)', body.url ?? ''), input('emergency', 'Local emergency number', body.emergency, { required: true })];
+}
+function readContent(kind, f) {
+  const lines = (k) => String(f.get(k) ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (kind === 'discovery_question') return { text: f.get('text'), choices: lines('choices'), insight: f.get('insight') };
+  if (kind === 'daily_prompt' || kind === 'date_prompt') return { text: f.get('text') };
+  if (kind === 'lab_scenario') return { scenario: f.get('scenario'), choices: lines('choices'), guidance: f.get('guidance') };
+  return { country: f.get('country'), name: f.get('name'), contact: f.get('contact'), url: f.get('url') || null, emergency: f.get('emergency') };
+}
+const summary = (i) => i.body.text ?? i.body.scenario ?? `${i.body.country} · ${i.body.name} · ${i.body.contact}`;
+
+async function contentArea() {
+  const { items, rooms } = await api('GET', `/v1/staff/content?kind=${contentKind}`);
+  const kinds = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Content type' }, Object.entries(KIND_LABELS).map(([k, l]) =>
+    h('button', { class: k === contentKind ? '' : 'secondary', 'aria-pressed': String(k === contentKind), onclick: () => { contentKind = k; render(); } }, l)));
+  const create = h('details', { class: 'panel' }, h('summary', {}, 'Add new'),
+    h('form', { onsubmit: act((ev) => { const f = new FormData(ev.target); return api('POST', '/v1/staff/content', { kind: contentKind, room: f.get('room'), body: readContent(contentKind, f) }); }, 'Saved as a draft. Publish it when it is ready.') },
+      contentFields(contentKind, {}, rooms, rooms[0]?.id ?? ''), h('p', {}, h('button', { type: 'submit' }, 'Save draft'))));
+  const roomName = Object.fromEntries(rooms.map((r) => [r.id, r.name]));
+  return [h('p', { class: 'muted' }, 'Write in plain, warm language. Discovery questions are preferences, never tests. Members only see published items; every change is kept in the history.'),
+    kinds, create,
+    table(['Content', 'Status', 'Updated', ''], items.map((i) => h('tr', {},
+      h('td', {}, i.room ? h('div', { class: 'muted' }, roomName[i.room] ?? i.room) : null, summary(i),
+        Number(i.answerCount) ? h('div', { class: 'muted' }, `${i.answerCount} member answer(s)`) : null,
+        h('details', {}, h('summary', {}, 'Edit'), h('form', { onsubmit: act((ev) => api('PUT', `/v1/staff/content/${i.id}`, { body: readContent(i.kind, new FormData(ev.target)) }), 'Saved as a draft.') },
+          contentFields(i.kind, i.body, rooms, null), h('p', {}, h('button', { type: 'submit', class: 'secondary' }, 'Save changes'))))),
+      h('td', {}, h('span', { class: `status ${i.status}` }, i.status), h('div', { class: 'muted' }, `v${i.version}`)),
+      h('td', {}, fmt(i.updatedAt), i.updatedBy ? h('div', { class: 'muted' }, i.updatedBy) : null),
+      h('td', {},
+        i.status !== 'published' ? h('button', { class: 'ok', onclick: act(() => api('POST', `/v1/staff/content/${i.id}/status`, { status: 'published' }), 'Published.') }, 'Publish') : null,
+        i.status !== 'retired' ? h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/staff/content/${i.id}/status`, { status: 'retired' }), 'Retired.') }, 'Retire') : null))))];
+}
