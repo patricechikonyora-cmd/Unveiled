@@ -289,25 +289,27 @@ test('lifecycle: "Not now" closes the connection for both at once, and the other
   const b = await signedIn('leo@example.test', '/app/#/connect', 390);
   await a.page.waitForSelector('text=Someone worth knowing.');
   await b.page.waitForSelector('text=Someone worth knowing.');
-  assert.equal(await a.page.locator('.tabs a.glow').count(), 1, 'Connect glows during a connection');
   assert.equal(await a.page.locator('.heart.red').count(), 1, 'ruby heart during a connection');
   await snap(a.page, '30-heart-ruby');
   await b.page.click('button:has-text("Not now")');
   await b.page.waitForSelector('text=Every chapter matters.');
   // Ivy did nothing: her open screen changes by itself.
   await a.page.waitForSelector('text=Your last connection has closed.', { timeout: 10_000 });
-  assert.equal(await a.page.locator('.tabs a.glow').count(), 0);
-  assert.equal(await a.page.locator('.heart.red').count(), 0, 'back to a still, purple heart');
+  assert.equal(await a.page.locator('.heart.red').count(), 0, 'back to the purple heart');
+  assert.equal(await a.page.locator('.heart:not(.red)').count(), 1);
   await snap(a.page, '31-heart-purple-after-close');
   assert.deepEqual([...a.errors, ...b.errors], []);
   await a.page.context().close();
   await b.page.context().close();
 });
 
-test('Pulse: moods, a private invitation, a timed Moment with identity protection, and independent decisions', async () => {
-  const a = await signedIn('ivy@example.test', '/app/#/pulse', 390);
-  const b = await signedIn('leo@example.test', '/app/#/pulse', 390);
-  await a.page.waitForSelector('text=What’s your energy today?');
+test('Pulse: moods, a private invitation, five short messages with identity protection, and a mutual proposal that begins an introduction', async () => {
+  await freshMember('mia@example.test', 'Mia', 'woman');
+  await freshMember('ned@example.test', 'Ned', 'man');
+  const a = await signedIn('mia@example.test', '/app/', 390);
+  const b = await signedIn('ned@example.test', '/app/', 390);
+  await a.page.waitForSelector('text=What’s your energy today?'); // Home opens on Pulse
+  assert.equal(await a.page.locator('.tabs a').count(), 4, 'Home, Explore, Journey, You');
   await snap(a.page, '32-pulse');
   for (const p of [a.page, b.page]) {
     await p.click('button.mood:has-text("Curious")');
@@ -315,36 +317,36 @@ test('Pulse: moods, a private invitation, a timed Moment with identity protectio
     await p.waitForSelector('text=You are open to talking');
   }
   await a.page.reload();
-  await a.page.waitForSelector('.pulseperson:has-text("Leo")');
-  await a.page.click('.pulseperson:has-text("Leo") a:has-text("Connect")');
-  await a.page.waitForSelector('text=A shared moment.');
-  await a.page.click('button:has-text("Invite Leo")');
+  await a.page.waitForSelector('.pulseperson:has-text("Ned")');
+  await a.page.click('.pulseperson:has-text("Ned") a:has-text("Connect")');
+  await a.page.waitForSelector('text=Five short messages each. Up to 15 minutes.');
+  await a.page.click('button:has-text("Invite Ned")');
   await a.page.waitForSelector('text=Invitation sent.');
-  // Leo hears about it live.
-  await b.page.waitForSelector('text=Ivy would like a Moment with you', { timeout: 10_000 });
+  await b.page.waitForSelector('text=Mia would like a Moment with you', { timeout: 10_000 }); // live
   await b.page.click('button:has-text("Accept")');
   await b.page.waitForSelector('text=Your Moment is active');
-  await a.page.waitForSelector('text=Your Moment is active', { timeout: 10_000 });
-  await a.page.fill('#pulseMessage', 'Find me on insta @ivy.p');
+  await a.page.waitForSelector('text=5 of 5 messages left', { timeout: 10_000 });
+  await a.page.fill('#pulseMessage', 'Find me on insta @mia.p');
   await a.page.click('button:has-text("Send")');
   await a.page.waitForSelector('.pulsewarn:has-text("social media handle")');
-  assert.equal(await a.page.inputValue('#pulseMessage'), 'Find me on insta @ivy.p', 'kept so it can be edited');
-  await a.page.fill('#pulseMessage', 'I am 34 and dinner at 7pm sounds lovely. What is your favourite book?');
+  assert.equal(await a.page.inputValue('#pulseMessage'), 'Find me on insta @mia.p', 'kept so it can be edited');
+  await a.page.fill('#pulseMessage', 'I am 35 and dinner at 7pm sounds lovely. What is your favourite book?');
   await a.page.click('button:has-text("Send")');
+  await a.page.waitForSelector('text=4 of 5 messages left');
   await b.page.waitForSelector('.pulsebubble:has-text("favourite book")', { timeout: 10_000 });
   await snap(b.page, '33-pulse-moment');
-  await a.page.click('button:has-text("Finish our Moment")');
-  await a.page.waitForSelector('text=Some moments stay with us.');
-  await b.page.waitForSelector('text=Some moments stay with us.', { timeout: 10_000 });
-  await a.page.click('button.option:has-text("another conversation")');
-  await a.page.click('button:has-text("Confirm my private choice")');
+  // Mia proposes during the conversation; Ned decides privately.
+  await a.page.click('button:has-text("Propose a match")');
   await a.page.waitForSelector('text=Let’s see what unfolds.');
-  await b.page.click('button.option:has-text("another conversation")');
-  await b.page.click('button:has-text("Confirm my private choice")');
+  await b.page.waitForSelector('text=Leave a little mystery.', { timeout: 10_000 });
+  await b.page.click('button:has-text("Propose a match")');
   await b.page.waitForSelector('text=The feeling is mutual.');
   await a.page.waitForSelector('text=The feeling is mutual.', { timeout: 10_000 });
-  assert.equal(await a.page.locator('.tabs a.glow').count(), 0, 'Pulse never lights the romantic heart');
   await snap(a.page, '34-pulse-mutual');
+  await a.page.click('a:has-text("Go to your connection")');
+  await a.page.waitForSelector('h1:has-text("Ned, ")');
+  assert.equal(await a.page.locator('.heart.red').count(), 1, 'now the romantic heart glows');
+  await snap(a.page, '35-pulse-introduction');
   assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
@@ -363,7 +365,7 @@ test('Content Studio: an editor publishes a new Discovery question that members 
   await staff.page.waitForSelector('tr:has-text("meaningful weekend") .status.draft');
   await staff.page.click('tr:has-text("meaningful weekend") button:has-text("Publish")');
   await staff.page.waitForSelector('tr:has-text("meaningful weekend") .status.published');
-  await snap(staff.page, '35-content-studio');
+  await snap(staff.page, '36-content-studio');
   const m = await signedIn('ivy@example.test', '/app/#/rooms', 390);
   await m.page.waitForSelector('a:has-text("Values & Purpose")');
   assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /of 6 explored/);

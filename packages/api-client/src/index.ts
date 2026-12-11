@@ -9,6 +9,8 @@ export type MatchStage =
 
 export interface MatchView {
   matchId: string;
+  /** Set only for introductions that began in Pulse, where the two already know each other's first name. */
+  known: { firstName: string; age: number } | null;
   stage: MatchStage;
   respondBy: string | null;
   letters: { from: 'you' | 'them'; number: number; question: string; answer: string | null }[];
@@ -16,7 +18,8 @@ export interface MatchView {
 }
 
 export type PulseMood = 'happy' | 'reflective' | 'talkative' | 'hopeful' | 'relaxed' | 'inspired' | 'playful' | 'curious';
-export type PulseChoice = 'leave' | 'again' | 'romantic';
+/** "romantic" is "Propose a match"; "leave" is "Leave it here". */
+export type PulseChoice = 'leave' | 'romantic';
 
 export interface PulseView {
   me: { mood: PulseMood; status: string | null; postedUntil: string } | null;
@@ -24,12 +27,12 @@ export interface PulseView {
   incoming: { id: string; firstName: string; mood: PulseMood | null; expiresAt: string }[];
   outgoing: { id: string; firstName: string; expiresAt: string } | null;
   moment: {
-    id: string; status: 'active' | 'deciding'; endsAt: string; extensionsLeft: number; extensionRequest: 'you' | 'them' | null;
+    id: string; status: 'active' | 'deciding'; endsAt: string; messagesLeft: number;
     otherName: string; otherMood: PulseMood | null; yourChoice: PulseChoice | null;
     messages: { id: string; from: 'you' | 'them'; body: string; sentAt: string }[];
   } | null;
-  outcome: { momentId: string; result: 'closed' | 'again' | 'matched' | 'not_eligible' | 'left' | 'blocked'; otherName: string } | null;
-  saved: { ref: string | null; firstName: string; online: boolean; mood: PulseMood | null }[];
+  outcome: { momentId: string; result: 'closed' | 'matched' | 'not_eligible' | 'left' | 'blocked'; otherName: string } | null;
+  momentsLeftToday: number;
 }
 
 export class ApiError extends Error {
@@ -83,7 +86,6 @@ export function createClient(opts: ClientOptions) {
     invite: (ref: string) => call<{ id: string }>('POST', '/v1/me/pulse/invitations', { ref }),
     respondToInvite: (id: string, action: 'accept' | 'decline' | 'cancel') => call<{ momentId: string | null }>('POST', `/v1/me/pulse/invitations/${id}`, { action }),
     sendPulseMessage: (moment: string, body: string) => call('POST', `/v1/me/pulse/moments/${moment}/messages`, { body }),
-    extend: (moment: string, action: 'request' | 'accept' | 'decline') => call('POST', `/v1/me/pulse/moments/${moment}/extension`, { action }),
     finish: (moment: string) => call('POST', `/v1/me/pulse/moments/${moment}/finish`),
     choose: (moment: string, choice: PulseChoice) => call<{ outcome: string | null }>('POST', `/v1/me/pulse/moments/${moment}/decision`, { choice }),
     registerDevice: (platform: 'ios' | 'android' | 'web', token: string, appVersion?: string) => call('POST', '/v1/me/devices', { platform, token, appVersion }),

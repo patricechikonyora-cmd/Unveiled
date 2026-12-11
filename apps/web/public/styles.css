@@ -243,10 +243,23 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 340px) { h1 { font-size: 25px; } .hero h2 { font-size: 21px; } .row { grid-template-columns: 1fr; } }
 
-/* ---------- Heart states: still purple when there is no connection; ruby and alive during one ---------- */
-.heart:not(.red) svg { animation: none; filter: drop-shadow(0 6px 8px #260b4740); }
-.heart:not(.red) i { display: none; }
+/* ---------- Heart states: purple glows and beats softly while you wait; ruby during a connection ---------- */
+.heart:not(.red) svg { animation: beat 2.4s infinite; filter: drop-shadow(0 0 12px #d6a0ff) drop-shadow(0 0 22px #a35cf0); }
 .bigheart.calm { background: radial-gradient(ellipse, #e6d4f7, transparent 68%); }
+
+/* ---------- Pulse signal: a travelling light along the wave ---------- */
+.pulsewave .wave-base { animation: none; opacity: .55; }
+.pulsewave .wave-signal { stroke-dasharray: 24 76; stroke-dashoffset: 100; animation: signalTravel 2.2s linear infinite; filter: drop-shadow(0 0 4px #f1b2ff); }
+.pulsewave .wave-dot { filter: drop-shadow(0 0 5px #fff); }
+.pulsehero .pulsewave { height: 65px; margin: 8px 0; filter: drop-shadow(0 0 8px #e5b5ff); }
+@keyframes signalTravel { to { stroke-dashoffset: 0; } }
+.home-wave { display: inline-block; color: inherit; font-size: 18px; line-height: 0; margin-right: 4px; animation: homewave 1.4s ease-in-out infinite; text-shadow: 0 0 7px #c786ff; }
+@keyframes homewave { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.25); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .pulsewave .wave-signal { animation: none; stroke-dasharray: none; opacity: .8; }
+  .pulsewave .wave-dot { display: none; }
+  .home-wave { animation: none; }
+}
 
 /* ---------- Connect (no active connection) ---------- */
 .connecthero { text-align: center; padding: 20px 18px; }
@@ -262,7 +275,7 @@ summary { cursor: pointer; color: var(--purple); font-weight: 700; padding: 10px
 
 /* ---------- Pulse ---------- */
 .pulse-tabs { display: flex; gap: 4px; background: #eae0f4; border-radius: 24px; padding: 4px; margin: 4px 0 16px; }
-.pulse-tabs a, .pulse-tabs button { flex: 1; border-radius: 20px; color: var(--purple); font-weight: 700; font-size: 13px; text-align: center; text-decoration: none; min-height: 40px; display: grid; place-items: center; }
+.pulse-tabs a, .pulse-tabs button { flex: 1; border-radius: 20px; color: var(--purple); font-weight: 700; font-size: 13px; text-align: center; text-decoration: none; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 2px; }
 .pulse-tabs .on, .pulse-tabs [aria-current="page"], .pulse-tabs [aria-pressed="true"] { background: #572380; color: #fff; }
 .pulsehero { background: radial-gradient(ellipse at 100% 0%, #9954c3, transparent 65%), linear-gradient(135deg, #311344, #60288c); color: #fff; border-radius: 25px; padding: 20px; margin: 12px 0 18px; }
 .pulsehero h1, .pulsehero p, .pulsehero .eyebrow { color: #fff; }

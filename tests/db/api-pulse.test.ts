@@ -97,7 +97,7 @@ test('identity protection intercepts contact details before delivery, allows ord
   assert.equal(db.sql(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'identity_interceptions' AND column_name IN ('body', 'text');`), '0');
 });
 
-test('Pulse: moods, same-mood filter data, expiring invitations, one Moment each, extensions, independent decisions, saved Moments', async () => {
+test('Pulse: moods, expiring invitations, one Moment each, five short messages, no extensions, three Moments a day, no repeats within 24 hours', async () => {
   const cy = await member('Cy', 'woman', 'Austin');
   const di = await member('Di', 'man', 'Austin');
   const ed = await member('Ed', 'man', 'Austin');
@@ -109,6 +109,7 @@ test('Pulse: moods, same-mood filter data, expiring invitations, one Moment each
   await call('PUT', '/v1/me/pulse/mood', { mood: 'happy' }, ed.token);
   const view = await pulse(cy.token);
   assert.equal(view.me.mood, 'curious');
+  assert.equal(view.momentsLeftToday, 3);
   assert.deepEqual(view.people.map((p: { firstName: string; mood: string }) => `${p.firstName}:${p.mood}`).sort(), ['Di:curious', 'Ed:happy']);
   assert.ok(view.people.every((p: Record<string, unknown>) => !('id' in p) && !('city' in p)), 'first name and mood only');
 
@@ -122,56 +123,73 @@ test('Pulse: moods, same-mood filter data, expiring invitations, one Moment each
   assert.match(late.body.message, /no longer active/);
 
   const m = await openMoment(cy, di, 'curious');
+  const started = await pulse(cy.token);
+  assert.equal(new Date(started.moment.endsAt).getTime() - Date.now() < 15 * 60_000 + 5_000, true, 'up to 15 minutes');
+  assert.equal(started.moment.messagesLeft, 5);
   assert.equal((await pulse(ed.token)).people.some((p: { firstName: string }) => p.firstName === 'Cy'), false, 'people in a Moment are not listed');
-  // Nobody can be in two Moments.
-  await call('PUT', '/v1/me/pulse/mood', { mood: 'curious' }, ed.token);
-  const edRef = (await pulse(cy.token)).people.find((p: { firstName: string }) => p.firstName === 'Ed')?.ref;
-  assert.ok(edRef, 'Ed is listed');
-  assert.equal((await call('POST', '/v1/me/pulse/invitations', { ref: edRef }, cy.token)).status, 409, 'Cy is already in a Moment');
+  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/extension`, { action: 'request' }, cy.token)).status, 404, 'no extensions');
 
-  // Extensions need both; at most two.
-  const end0 = (await pulse(cy.token)).moment.endsAt;
-  await call('POST', `/v1/me/pulse/moments/${m}/extension`, { action: 'request' }, cy.token);
-  assert.equal((await pulse(di.token)).moment.extensionRequest, 'them');
-  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/extension`, { action: 'accept' }, cy.token)).status, 409, 'cannot accept your own request');
-  await call('POST', `/v1/me/pulse/moments/${m}/extension`, { action: 'accept' }, di.token);
-  assert.equal(new Date((await pulse(cy.token)).moment.endsAt).getTime() - new Date(end0).getTime(), 15 * 60_000);
+  // Five short messages each.
+  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/messages`, { body: 'x'.repeat(251) }, cy.token)).status, 422);
+  for (let i = 1; i <= 5; i++) assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/messages`, { body: `Thought number ${i}` }, cy.token)).status, 201);
+  const sixth = await call('POST', `/v1/me/pulse/moments/${m}/messages`, { body: 'One more?' }, cy.token);
+  assert.equal(sixth.status, 409);
+  assert.match(sixth.body.message, /five messages are complete/);
+  assert.equal((await pulse(cy.token)).moment.messagesLeft, 0);
+  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/messages`, { body: 'Hello!' }, di.token)).status, 201, 'the other member still has theirs');
 
-  // Time runs out → private decisions. The first choice reveals nothing.
-  db.sql(`UPDATE pulse_moments SET ends_at = now() - interval '1 second' WHERE id = '${m}';`);
-  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/messages`, { body: 'still there?' }, cy.token)).status, 409);
-  assert.equal((await pulse(cy.token)).moment.status, 'deciding');
-  const first = await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'again' }, cy.token);
-  assert.equal(first.body.outcome, null);
-  assert.equal((await pulse(di.token)).moment.yourChoice, null, 'the other member sees nothing of the first choice');
-  const second = await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'romantic' }, di.token);
-  assert.equal(second.body.outcome, 'again', 'mixed again/romantic → another Moment, nothing romantic');
-  assert.equal((await pulse(cy.token)).outcome.result, 'again');
-  assert.deepEqual((await pulse(cy.token)).saved.map((s: { firstName: string }) => s.firstName), ['Di']);
+  // Proposing during the conversation ends it for both; the other decides privately. Leaving closes it.
+  const proposal = await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'romantic' }, cy.token);
+  assert.equal(proposal.body.outcome, null);
+  const diView = (await pulse(di.token)).moment;
+  assert.equal(diView.status, 'deciding');
+  assert.equal(diView.yourChoice, null, 'the proposal itself is not revealed');
+  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'again' }, di.token)).status, 422, 'only propose or leave');
+  assert.equal((await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'leave' }, di.token)).body.outcome, 'closed');
+  assert.equal((await pulse(cy.token)).outcome.result, 'closed');
   assert.equal((await call('GET', '/v1/me/match', undefined, cy.token)).body.match, null, 'Pulse alone never activates the romantic heart');
-  assert.equal((await pulse(di.token)).moment, null);
+
+  // No repeat with the same member within 24 hours.
+  await call('PUT', '/v1/me/pulse/mood', { mood: 'curious' }, cy.token);
+  await call('PUT', '/v1/me/pulse/mood', { mood: 'curious' }, di.token);
+  assert.equal((await pulse(cy.token)).people.some((p: { firstName: string }) => p.firstName === 'Di'), false, 'not listed again for 24 hours');
+
+  // Three Moments in any 24 hours.
+  db.sql(`INSERT INTO pulse_moments (status, started_at, closed_at, outcome) SELECT 'closed', now() - interval '1 hour', now(), 'closed' FROM generate_series(1, 2) RETURNING id;`);
+  db.sql(`INSERT INTO pulse_moment_members (moment_id, account_id, is_active) SELECT id, '${cy.id}', false FROM pulse_moments WHERE invitation_id IS NULL AND id NOT IN (SELECT moment_id FROM pulse_moment_members);`);
+  assert.equal((await pulse(cy.token)).momentsLeftToday, 0);
+  await call('PUT', '/v1/me/pulse/mood', { mood: 'curious' }, ed.token);
+  const edRef = (await pulse(cy.token)).people.find((p: { firstName: string }) => p.firstName === 'Ed').ref;
+  const limited = await call('POST', '/v1/me/pulse/invitations', { ref: edRef }, cy.token);
+  assert.equal(limited.status, 409);
+  assert.match(limited.body.message, /three Moments/);
 });
 
-test('Pulse romance: only a mutual romantic choice that passes matchmaking eligibility starts an introduction', async () => {
+test('Pulse romance: only a mutual proposal that passes matchmaking eligibility starts an introduction, which shows their first name and age', async () => {
   const gi = await member('Gi', 'woman', 'Reno');
   const hu = await member('Hu', 'man', 'Reno');
   const m = await openMoment(gi, hu);
-  for (const p of [gi, hu]) await call('POST', `/v1/me/pulse/moments/${m}/finish`, {}, p.token);
+  await call('POST', `/v1/me/pulse/moments/${m}/finish`, {}, gi.token);
   await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'romantic' }, gi.token);
   const r = await call('POST', `/v1/me/pulse/moments/${m}/decision`, { choice: 'romantic' }, hu.token);
   assert.equal(r.body.outcome, 'matched');
-  for (const p of [gi, hu]) {
+  for (const [p, other] of [[gi, 'Hu'], [hu, 'Gi']] as const) {
     const match = (await call('GET', '/v1/me/match', undefined, p.token)).body.match;
     assert.equal(match.stage, 'offered', 'they still both accept the introduction in the normal journey');
+    assert.equal(match.known.firstName, other);
+    assert.equal(typeof match.known.age, 'number');
   }
+  // Once a romantic connection has existed, they never meet again in Pulse.
+  for (const p of [gi, hu]) await call('PUT', '/v1/me/pulse/mood', { mood: 'happy' }, p.token);
+  db.sql(`UPDATE pulse_moments SET started_at = now() - interval '2 days' WHERE id = '${m}';`);
+  assert.equal((await pulse(gi.token)).people.some((p: { firstName: string }) => p.firstName === 'Hu'), false);
 
-  // Not eligible: different cities (matchmaking rules) → no match, saved instead.
+  // An ordinary matchmaking introduction does not reveal names.
   const io = await member('Io', 'woman', 'Omaha');
   const jo = await member('Jo', 'man', 'Tulsa');
   const m2 = await openMoment(io, jo);
-  for (const p of [io, jo]) await call('POST', `/v1/me/pulse/moments/${m2}/finish`, {}, p.token);
-  await call('POST', `/v1/me/pulse/moments/${m2}/decision`, { choice: 'romantic' }, io.token);
-  assert.equal((await call('POST', `/v1/me/pulse/moments/${m2}/decision`, { choice: 'romantic' }, jo.token)).body.outcome, 'not_eligible');
+  for (const p of [io, jo]) await call('POST', `/v1/me/pulse/moments/${m2}/decision`, { choice: 'romantic' }, p.token);
+  assert.equal((await pulse(io.token)).outcome.result, 'not_eligible', 'different cities: matchmaking rules say no');
   assert.equal((await call('GET', '/v1/me/match', undefined, io.token)).body.match, null);
 });
 
@@ -192,6 +210,7 @@ test('Pulse safety: leaving, blocking and reporting end the Moment for both; sta
   assert.equal(db.sql(`SELECT count(*) FROM audit_events WHERE subject_type = 'pulse_moment' AND reason = 'Investigating report';`), '1');
 
   // Blocking hides each from the other everywhere in Pulse.
+  db.sql(`UPDATE pulse_moments SET started_at = now() - interval '2 days' WHERE id = '${m}';`); // past the 24-hour rule
   const m2 = await openMoment(ka, li);
   await call('POST', `/v1/me/pulse/moments/${m2}/block`, {}, li.token);
   await call('PUT', '/v1/me/pulse/mood', { mood: 'happy' }, ka.token);

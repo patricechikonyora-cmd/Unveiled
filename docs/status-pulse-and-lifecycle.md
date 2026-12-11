@@ -109,6 +109,31 @@ Pulse sits alongside matchmaking and does not replace it. Its limits are enforce
   - Device registration for push: `device_tokens` and `POST/DELETE /v1/me/devices`.
   - The plan is recorded in `docs/decisions/0005-native-apps.md` and `apps/mobile/README.md`.
 
+## Update: Active Pulse reference
+
+The owner approved `docs/design/active-pulse-reference.html` and made two decisions with it: the purple heart now
+glows and gently beats while a member waits, and the Home dashboard is removed, with its daily discovery prompt and
+Haven shortcut moved into Explore. Migration 0013 and the matching app changes cover:
+
+- **Navigation:** four tabs: Home, Explore, Journey and You.
+  - Home is a My connection / Pulse switch. It remembers the member's last choice and opens on Pulse by default.
+  - A new connection always opens on Connect.
+  - A member who is not yet verified sees their verification status on Connect.
+- **Moment rules:**
+  - A Moment lasts up to 15 minutes, with five messages each of up to 250 characters.
+  - Moments can no longer be extended.
+  - A member can have up to three Moments in any 24 hours.
+  - There is no repeat Moment with the same member within 24 hours.
+- **Closing a Moment:**
+  - A member can propose a match during the conversation or at the end, or choose to leave it here.
+  - Proposing ends the conversation for both, and the other member decides privately.
+  - Saved Moments have been removed.
+- **Rule from a closed connection:** two people who have ever had a romantic connection never meet again in Pulse.
+  Second Chance is the only way back.
+- **Introductions from Pulse:** an introduction that began in Pulse shows the other person's first name and age,
+  which the reference also shows. Ordinary introductions still reveal nothing.
+- **Pulse wave:** the wave now has a light that travels along it, and the Pulse tab label pulses gently.
+
 ## Tests
 
 | Suite | Result |

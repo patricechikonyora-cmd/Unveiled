@@ -51,7 +51,7 @@ function fresh() {
     matchTimer: null,
     paused: false,
     matchSeq: 0,
-    pulse: { mood: null, status: null, moment: null, incoming: [], outgoing: null, outcome: null, saved: [], blocked: [], inviteTimer: null },
+    pulse: { mood: null, status: null, moment: null, incoming: [], outgoing: null, outcome: null, blocked: [], history: {}, starts: [], inviteTimer: null },
     discovery: [],            // { questionKey, choice, shared }
     shareWithMatch: false,
     writings: [],
@@ -106,6 +106,7 @@ function matchView() {
   const m = S.match;
   const view = {
     matchId: m.id,
+    known: m.known ?? null,
     stage: m.stage,
     respondBy: ['offered', 'love_letters', 'first_date_decision', 'date_scheduling', 'post_date_decision'].includes(m.stage) ? later(3 * DAY) : null,
     introduction: { themes: THEMES, suggestedTopics: TOPICS },
@@ -214,7 +215,8 @@ async function handle(method, path, body, headers = {}) {
     }
 
     case 'GET /v1/me/match':
-      if (!m) { if (!S.paused) scheduleIntroduction(); return ok({ match: null }); }
+      // Daniel's introduction arrives only while you are looking at Connect, so Pulse can be tried on its own.
+      if (!m) { if (!S.paused && location.hash.startsWith('#/connect')) scheduleIntroduction(); return ok({ match: null }); }
       return ok({ match: matchView() });
 
     case 'POST /v1/me/match/decision': {
@@ -357,12 +359,12 @@ async function handle(method, path, body, headers = {}) {
 // ---------------------------------------------------------------------------------------------------------
 
 const SAMPLE_PEOPLE = [
-  { ref: 'r-tari', firstName: 'Tari', mood: 'reflective', status: 'In the mood for a conversation about life.' },
-  { ref: 'r-jay', firstName: 'Jay', mood: 'reflective', status: 'A deep conversation would be nice.' },
-  { ref: 'r-noni', firstName: 'Noni', mood: 'happy', status: 'Something lighthearted and fun.' },
-  { ref: 'r-tino', firstName: 'Tino', mood: 'inspired', status: 'Let’s talk about dreams and ambitions.' },
-  { ref: 'r-sam', firstName: 'Sam', mood: 'curious', status: 'Teach me something interesting.' },
-  { ref: 'r-kae', firstName: 'Kae', mood: 'relaxed', status: 'Coffee and a little conversation.' },
+  { ref: 'r-tari', firstName: 'Tari', age: 27, mood: 'reflective', status: 'In the mood for a conversation about life.' },
+  { ref: 'r-jay', firstName: 'Jay', age: 29, mood: 'reflective', status: 'A deep conversation would be nice.' },
+  { ref: 'r-noni', firstName: 'Noni', age: 26, mood: 'happy', status: 'Something lighthearted and fun.' },
+  { ref: 'r-tino', firstName: 'Tino', age: 30, mood: 'inspired', status: 'Let’s talk about dreams and ambitions.' },
+  { ref: 'r-sam', firstName: 'Sam', age: 28, mood: 'curious', status: 'Teach me something interesting.' },
+  { ref: 'r-kae', firstName: 'Kae', age: 25, mood: 'relaxed', status: 'Coffee and a little conversation.' },
 ];
 const REPLIES = ['Hey! I’m glad we connected. How has your day been?', 'That’s lovely. What made you smile today?',
   'I love that. I’m reading a book about people who changed careers at forty.', 'Ha — same here. What’s something you’re looking forward to?',
@@ -370,7 +372,9 @@ const REPLIES = ['Hey! I’m glad we connected. How has your day been?', 'That�
 
 function startMoment(person) {
   const P = S.pulse;
-  P.moment = { id: `moment-${Date.now()}`, person, status: 'active', endsAt: Date.now() + 30 * 60_000, extensions: 0, extensionRequest: null, yourChoice: null, messages: [], replyIx: 0 };
+  P.moment = { id: `moment-${Date.now()}`, person, status: 'active', endsAt: Date.now() + 15 * 60_000, yourChoice: null, messages: [], replyIx: 0 };
+  P.history[person.ref] = Date.now();
+  P.starts.push(Date.now());
   P.outgoing = null; P.incoming = [];
   setTimeout(() => { if (P.moment?.status === 'active') { P.moment.messages.push({ id: uid(), from: 'them', body: REPLIES[0], sentAt: new Date().toISOString() }); P.moment.replyIx = 1; rerender(); } }, 1500);
 }
@@ -395,18 +399,22 @@ function scheduleIncoming() {
 function pulseHandle(method, path, body) {
   const P = S.pulse;
   if (!path.startsWith('/v1/me/pulse')) return null;
-  if (P.moment && P.moment.status === 'active' && Date.now() >= P.moment.endsAt) { P.moment.status = 'deciding'; P.moment.extensionRequest = null; }
+  if (P.moment && P.moment.status === 'active' && Date.now() >= P.moment.endsAt) P.moment.status = 'deciding';
+  const DAYMS = 86_400_000;
+  const today = P.starts.filter((t) => Date.now() - t < DAYMS).length;
+  const metRecently = (ref) => P.history[ref] && Date.now() - P.history[ref] < DAYMS;
+  const everMatched = (ref) => S.matchedPeople?.includes(ref);
   if (method === 'GET' && path === '/v1/me/pulse') {
-    const people = SAMPLE_PEOPLE.filter((x) => !P.blocked.includes(x.ref) && x.ref !== P.moment?.person.ref)
-      .map((x) => ({ ref: x.ref, firstName: x.firstName, mood: x.mood, status: x.status, saved: P.saved.includes(x.ref) }));
+    const people = SAMPLE_PEOPLE.filter((x) => !P.blocked.includes(x.ref) && x.ref !== P.moment?.person.ref && !metRecently(x.ref) && !everMatched(x.ref))
+      .map((x) => ({ ref: x.ref, firstName: x.firstName, mood: x.mood, status: x.status, saved: false }));
     const m = P.moment;
     return ok({
       me: P.mood ? { mood: P.mood, status: P.status, postedUntil: new Date(Date.now() + 7_200_000).toISOString() } : null,
       people, incoming: P.incoming.map(({ person, ...i }) => i), outgoing: P.outgoing,
-      moment: m ? { id: m.id, status: m.status, endsAt: new Date(m.endsAt).toISOString(), extensionsLeft: 2 - m.extensions, extensionRequest: m.extensionRequest,
-        otherName: m.person.firstName, otherMood: m.person.mood, yourChoice: m.yourChoice, messages: m.status === 'active' ? m.messages : [] } : null,
-      outcome: P.outcome,
-      saved: SAMPLE_PEOPLE.filter((x) => P.saved.includes(x.ref) && !P.blocked.includes(x.ref)).map((x) => ({ ref: x.ref, firstName: x.firstName, online: true, mood: x.mood })),
+      moment: m ? { id: m.id, status: m.status, endsAt: new Date(m.endsAt).toISOString(),
+        otherName: m.person.firstName, otherMood: m.person.mood, yourChoice: m.yourChoice,
+        messagesLeft: Math.max(0, 5 - m.messages.filter((x) => x.from === 'you').length), messages: m.status === 'active' ? m.messages : [] } : null,
+      outcome: P.outcome, momentsLeftToday: Math.max(0, 3 - today), saved: [],
     });
   }
   if (method === 'PUT' && path === '/v1/me/pulse/mood') {
@@ -422,6 +430,7 @@ function pulseHandle(method, path, body) {
     const person = SAMPLE_PEOPLE.find((x) => x.ref === body.ref);
     if (!person) return fail(404, 'This member is not available right now.');
     if (P.moment) return fail(409, 'You are already in a Moment.');
+    if (today >= 3) return fail(409, 'You have had three Moments in the last 24 hours. Pulse will be ready again soon.');
     P.outgoing = { id: `inv-${person.ref}`, firstName: person.firstName, expiresAt: new Date(Date.now() + 120_000).toISOString() };
     setTimeout(() => { if (P.outgoing?.firstName === person.firstName) { startMoment(person); notify('pulse_update'); rerender(); } }, 3500);
     return ok({ id: P.outgoing.id }, 201);
@@ -443,38 +452,37 @@ function pulseHandle(method, path, body) {
     if (!m) return fail(409, 'This Moment has closed.');
     if (action === 'messages') {
       if (m.status !== 'active') return fail(409, 'Your time together has ended.');
+      if (String(body.body ?? '').trim().length > 250) return fail(422, 'Keep each message under 250 characters.');
+      if (m.messages.filter((x) => x.from === 'you').length >= 5) return fail(409, 'Your five messages are complete. Leave a little mystery.');
       const recent = m.messages.filter((x) => x.from === 'you').slice(-2).map((x) => x.body);
       const reason = screenLetter(String(body.body ?? ''), recent);
       if (reason) return blocked(reason);
       m.messages.push({ id: uid(), from: 'you', body: String(body.body).trim(), sentAt: new Date().toISOString() });
-      setTimeout(() => { if (P.moment === m && m.status === 'active') { m.messages.push({ id: uid(), from: 'them', body: REPLIES[Math.min(m.replyIx++, REPLIES.length - 1)], sentAt: new Date().toISOString() }); rerender(); } }, 2200);
+      setTimeout(() => { if (P.moment === m && m.status === 'active' && m.messages.filter((x) => x.from === 'them').length < 5) { m.messages.push({ id: uid(), from: 'them', body: REPLIES[Math.min(m.replyIx++, REPLIES.length - 1)], sentAt: new Date().toISOString() }); rerender(); } }, 2200);
       return ok({ id: 'sent' }, 201);
-    }
-    if (action === 'extension') {
-      if (body.action === 'request') {
-        m.extensionRequest = 'you';
-        setTimeout(() => { if (P.moment === m) { m.extensionRequest = null; m.extensions += 1; m.endsAt += 15 * 60_000; rerender(); } }, 2000);
-      } else { m.extensionRequest = null; if (body.action === 'accept') { m.extensions += 1; m.endsAt += 15 * 60_000; } }
-      return ok({ endsAt: new Date(m.endsAt).toISOString() });
     }
     if (action === 'finish') { m.status = 'deciding'; m.extensionRequest = null; return ok({ status: 'deciding' }); }
     if (action === 'decision') {
-      if (m.status !== 'deciding') return fail(409, 'Finish your Moment first.');
-      m.yourChoice = body.choice;
-      // The sample member quietly makes the same choice, a moment later.
+      if (!['leave', 'romantic'].includes(body.choice)) return fail(422, 'Propose a match, or leave it here.');
+      if (body.choice === 'leave') { closeMoment('closed'); P.outcome = null; return ok({ recorded: true, outcome: 'closed' }); }
+      m.status = 'deciding';
+      m.yourChoice = 'romantic';
+      // The sample member quietly proposes too, a moment later.
       setTimeout(() => {
         if (P.moment !== m) return;
-        if (body.choice === 'leave') return (closeMoment('closed'), rerender());
-        if (!P.saved.includes(m.person.ref)) P.saved.push(m.person.ref);
-        if (body.choice === 'romantic' && !S.match) { closeMoment('matched'); newMatch('offered'); }
-        else closeMoment(body.choice === 'romantic' ? 'not_eligible' : 'again');
+        if (!S.match && !S.paused) {
+          closeMoment('matched');
+          newMatch('offered');
+          S.match.known = { firstName: m.person.firstName, age: m.person.age };
+          S.matchedPeople = [...(S.matchedPeople ?? []), m.person.ref];
+        } else closeMoment('not_eligible');
         notify('pulse_update');
         rerender();
       }, 2200);
       return ok({ recorded: true, outcome: null });
     }
     if (action === 'leave' || action === 'report') { closeMoment('left'); P.outcome = null; return ok({ left: true }); }
-    if (action === 'block') { P.blocked.push(m.person.ref); P.saved = P.saved.filter((x) => x !== m.person.ref); closeMoment('blocked'); P.outcome = null; return ok({ blocked: true }); }
+    if (action === 'block') { P.blocked.push(m.person.ref); closeMoment('blocked'); P.outcome = null; return ok({ blocked: true }); }
   }
   return fail(404, 'Not available in the preview.');
 }
@@ -538,7 +546,7 @@ function controls() {
   panel.className = 'preview-panel'; panel.hidden = true;
   const title = document.createElement('p'); title.className = 'preview-title'; title.textContent = 'Live preview — simulated match, demo data only';
   const hint = document.createElement('p'); hint.className = 'preview-hint';
-  hint.textContent = `At the date, Daniel's meeting words are “Golden Lantern”. Pulse members are fictional samples.`;
+  hint.textContent = `At the date, Daniel's meeting words are “Golden Lantern”. Pulse members are fictional samples who always propose back.`;
   const list = document.createElement('div'); list.className = 'preview-jumps';
   for (const [to, label] of JUMPS) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label;

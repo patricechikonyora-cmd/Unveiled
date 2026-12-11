@@ -400,6 +400,12 @@ export function createApi(config: ApiConfig): Server {
       send(ctx.res, 200, {
         match: {
           matchId: m.match_id,
+          // An introduction that began in Pulse: they already know each other's first name; the age is shown too.
+          known: (m.introduction as { source?: string } | null)?.source === 'pulse'
+            ? (await q<{ first_name: string; age: number }>(
+              `SELECT first_name, date_part('year', age(date_of_birth))::int AS age FROM profiles WHERE account_id = $1`, [m.other_id]))
+              .map((r) => ({ firstName: r.first_name, age: Number(r.age) }))[0] ?? null
+            : null,
           stage: m.stage,
           respondBy: m.stage_deadline,
           introduction: m.introduction,

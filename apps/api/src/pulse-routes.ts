@@ -2,7 +2,9 @@
 //
 // Guard rails that keep Pulse from becoming an unrestricted dating platform:
 //  - Verified members only; one live Moment at a time; invitations expire after two minutes; 20 a day.
-//  - Moments last 30 minutes (two mutual 15-minute extensions at most), then close for a private decision.
+//  - Moments last up to 15 minutes with five short messages each, and no extensions.
+//  - Up to three Moments in any 24 hours, and no repeat Moment with the same member within 24 hours.
+//  - People who have shared a romantic connection never meet again in Pulse.
 //  - Only first names and moods are shown; members are referenced by a rotating opaque reference.
 //  - Every message is screened for identity details before delivery.
 //  - Messages are hidden from members once a Moment closes (kept 30 days for safety reports, then purged).
@@ -15,7 +17,7 @@ import { HttpError } from './route-types.ts';
 
 export const PULSE_MOODS = ['happy', 'reflective', 'talkative', 'hopeful', 'relaxed', 'inspired', 'playful', 'curious'] as const;
 const UUID = /^[0-9a-f-]{36}$/;
-const CHOICES = ['leave', 'again', 'romantic'] as const;
+const CHOICES = ['leave', 'romantic'] as const;
 
 export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
   const { q, requireActor, send } = h;
@@ -114,7 +116,8 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
                 EXISTS (SELECT 1 FROM pulse_saved s WHERE s.account_id = $1 AND s.other_id = pp.account_id) AS saved
            FROM pulse_presence pp JOIN profiles p ON p.account_id = pp.account_id JOIN accounts a ON a.id = pp.account_id
           WHERE pp.account_id <> $1 AND a.status = 'active' AND pp.expires_at > now() AND pp.last_seen_at > now() - interval '5 minutes'
-            AND NOT _pulse_blocked($1, pp.account_id)
+            AND NOT _pulse_blocked($1, pp.account_id) AND NOT _ever_matched($1, pp.account_id)
+            AND NOT _pulse_met_recently($1, pp.account_id) AND _pulse_moments_today(pp.account_id) < 3
             AND NOT EXISTS (SELECT 1 FROM pulse_moment_members x WHERE x.account_id = pp.account_id AND x.is_active)
           ORDER BY pp.posted_at DESC LIMIT 50`, [me]);
       const incoming = await q<{ id: string; first_name: string; mood: string | null; expires_at: string }>(
@@ -131,6 +134,7 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
            JOIN pulse_moment_members o ON o.moment_id = pm.id AND o.account_id <> me.account_id
            JOIN profiles p ON p.account_id = o.account_id LEFT JOIN pulse_presence pp ON pp.account_id = o.account_id
           WHERE me.account_id = $1 AND me.is_active`, [me]);
+      const [today] = await q<{ n: number }>(`SELECT _pulse_moments_today($1) AS n`, [me]);
       const messages = moment && moment.status === 'active'
         ? await q<{ id: string; mine: boolean; body: string; created_at: string }>(
           `SELECT id, sender_id = $2 AS mine, body, created_at FROM pulse_messages WHERE moment_id = $1 ORDER BY created_at LIMIT 300`, [moment.id, me])
@@ -152,11 +156,12 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
         incoming: incoming.map((i) => ({ id: i.id, firstName: i.first_name, mood: i.mood, expiresAt: i.expires_at })),
         outgoing: outgoing ? { id: outgoing.id, firstName: outgoing.first_name, expiresAt: outgoing.expires_at } : null,
         moment: moment ? {
-          id: moment.id, status: moment.status, endsAt: moment.ends_at, extensionsLeft: 2 - Number(moment.extensions),
-          extensionRequest: moment.extension_requested_by ? (moment.extension_requested_by === me ? 'you' : 'them') : null,
+          id: moment.id, status: moment.status, endsAt: moment.ends_at,
           otherName: moment.other_name, otherMood: moment.other_mood, yourChoice: moment.your_choice,
+          messagesLeft: Math.max(0, 5 - messages.filter((m) => m.mine).length),
           messages: messages.map((m) => ({ id: m.id, from: m.mine ? 'you' : 'them', body: m.body, sentAt: m.created_at })),
         } : null,
+        momentsLeftToday: Math.max(0, 3 - Number(today?.n ?? 0)),
         outcome: outcome ? { momentId: outcome.id, result: outcome.outcome, otherName: outcome.other_name } : null,
         saved: saved.map((s) => ({ ref: s.ref, firstName: s.first_name, online: s.online, mood: s.mood })),
         serverTime: h.now().toISOString(),
@@ -210,17 +215,9 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
       const recent = (await q<{ body: string }>(
         `SELECT body FROM pulse_messages WHERE moment_id = $1 AND sender_id = $2 ORDER BY created_at DESC LIMIT 2`, [m.id, actor.accountId]))
         .map((r) => r.body).reverse();
-      const body = await h.screenText(actor, 'pulse_message', ctx.body['body'], 1000, recent);
+      const body = await h.screenText(actor, 'pulse_message', ctx.body['body'], 250, recent);
       const [row] = await q<{ pulse_send: string }>(`SELECT pulse_send($1, $2, $3)`, [m.id, actor.accountId, body]);
       send(ctx.res, 201, { id: row!.pulse_send });
-    },
-
-    'POST /v1/me/pulse/moments/:id/extension': async (ctx) => {
-      const actor = await pulseMember(ctx);
-      const m = await momentFor(actor.accountId, ctx.params['id']!);
-      const action = String(ctx.body['action'] ?? '');
-      const [row] = await q<{ pulse_extension: string }>(`SELECT pulse_extension($1, $2, $3)`, [m.id, actor.accountId, action]);
-      send(ctx.res, 200, { endsAt: row!.pulse_extension });
     },
 
     'POST /v1/me/pulse/moments/:id/finish': async (ctx) => {
@@ -234,7 +231,7 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
       const actor = await pulseMember(ctx);
       const m = await momentFor(actor.accountId, ctx.params['id']!);
       const choice = String(ctx.body['choice'] ?? '');
-      if (!(CHOICES as readonly string[]).includes(choice)) throw new HttpError(422, 'validation_failed', 'Choose how you feel about your conversation.');
+      if (!(CHOICES as readonly string[]).includes(choice)) throw new HttpError(422, 'validation_failed', 'Propose a match, or leave it here.');
       const [row] = await q<{ pulse_decide: string | null }>(`SELECT pulse_decide($1, $2, $3)`, [m.id, actor.accountId, choice]);
       let outcome = row?.pulse_decide ?? null;
       if (outcome === 'romantic_pending') outcome = await tryRomanticMatch(m.id);

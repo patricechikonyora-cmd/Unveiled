@@ -163,11 +163,12 @@ async function renderShell(signedIn, matched) {
   let unread = 0;
   try { unread = (await api('GET', '/v1/me/notifications')).notifications.filter((n) => !n.read).length; } catch { /* ignore */ }
   const route = (location.hash || '#/').split('/')[1] || '';
-  const here = ['pulse', 'closed', 'how'].includes(route) ? 'connect' : route;
-  const tabs = [['', 'Home', 'home'], ['connect', 'Connect', 'connect'], ['explore', 'Explore', 'explore'], ['journey', 'Journey', 'journey'], ['you', 'You', 'you']];
+  // Home holds both Connect and Pulse; Explore, Journey and You complete the four tabs.
+  const here = ['connect', 'pulse', 'closed', 'how'].includes(route) ? '' : route;
+  const tabs = [['', 'Home', 'home'], ['explore', 'Explore', 'explore'], ['journey', 'Journey', 'journey'], ['you', 'You', 'you']];
   nav.replaceChildren(...tabs.map(([path, label, key]) => h('a', {
-    href: `#/${path}`, class: key === 'connect' && matched ? 'glow' : false, 'aria-current': here === path ? 'page' : false,
-    'aria-label': key === 'connect' && matched ? `${label}, you have an active connection` : false,
+    href: `#/${path}`, 'aria-current': here === path ? 'page' : false,
+    'aria-label': key === 'home' && matched ? `${label}, you have an active connection` : false,
   }, TAB_ICONS[key](), label)));
   top.replaceChildren(
     h('a', { class: 'round', href: '#/updates', 'aria-label': unread ? `Notifications, ${unread} unread` : 'Notifications' }, BELL(),
@@ -176,7 +177,7 @@ async function renderShell(signedIn, matched) {
 }
 
 const ROUTES = {
-  '': homePage, connect: connectPage, explore: explorePage, journey: journeyPage, you: youPage,
+  '': homeRoute, connect: connectPage, explore: explorePage, journey: journeyPage, you: youPage,
   rooms: roomsPage, room: roomPage, report: reportPage, sharing: sharingPage, reflection: reflectionPage, letters: lettersPage,
   lab: labPage, poll: pollPage, stories: storiesPage,
   haven: havenPage, feeling: feelingPage, guide: guidePage, breathe: breathePage, ground: groundPage, unsent: unsentPage,
@@ -200,7 +201,7 @@ async function render() {
   startLive();
   await renderShell(true, Boolean(match));
   const [, route = '', ...params] = (location.hash || '#/').split('/');
-  const page = ROUTES[route] ?? homePage;
+  const page = ROUTES[route] ?? homeRoute;
   return page(ctxCache, ...params.map(decodeURIComponent));
 }
 window.addEventListener('hashchange', () => render().catch(fatal));
@@ -338,34 +339,21 @@ function greeting() {
   return hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-async function homePage({ me, profile, match }) {
-  const [status] = await Promise.all([api('GET', '/v1/me/matching/status'), loadToday()]);
-  const verifying = me.status === 'pending_verification';
-  const eyebrow = match ? `✦ ${STAGE_TITLE[match.stage] ?? 'Your connection'}`
-    : verifying ? 'Verifying your identity' : status.paused ? 'Matchmaking paused' : '● Matchmaking active';
-  show(
-    h('h1', {}, `${greeting()}, `, h('span', { class: 'accent' }, `${profile.firstName}.`)),
-    h('p', {}, 'Beautiful things are ahead.'),
-    h('section', { class: `hero${match ? ' found' : ''}`, 'aria-label': 'Your matchmaking' },
-      h('span', { class: 'eyebrow' }, eyebrow),
-      h('h2', {}, match ? 'Someone worth knowing.' : 'Good things take intention.'),
-      h('p', {}, match ? 'Your next chapter is waiting.'
-        : verifying ? 'We are checking your identity. This keeps everyone safe and usually takes a day.'
-          : 'One meaningful connection at a time.'),
-      heart(Boolean(match)),
-      h('a', { href: '#/connect' }, match ? 'Continue your story →' : 'View match status →')),
-    havenLink(),
-    h('h2', {}, 'Your daily discovery'),
-    h('a', { class: 'daily', href: '#/reflection' }, h('span', { class: 'eyebrow' }, 'A moment for you · 2 min'), h('h2', {}, dailyPrompt()), h('small', {}, 'Discover yourself →')),
-    h('h2', {}, 'Explore your world'),
-    h('div', { class: 'scroll' }, exploreTiles()),
-    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'),
-    pulseEntry());
+// Home is Connect or Pulse, whichever the member last chose. A new connection always opens on Connect.
+const homeMode = {
+  get() { return store.get('home-mode') === 'connect' ? 'connect' : 'pulse'; },
+  set(v) { store.set('home-mode', v); },
+};
+async function homeRoute(c) {
+  if (c.match && store.get('seen-match') !== c.match.matchId) { store.set('seen-match', c.match.matchId); homeMode.set('connect'); }
+  // Until identity is verified, Home shows the verification status on Connect (Pulse is for verified members).
+  return homeMode.get() === 'connect' || c.me.status !== 'active' ? connectPage(c) : pulsePage(c);
 }
 
 // ---------- connect: your current connection ----------
 
 async function connectPage(c) {
+  homeMode.set('connect');
   const { me, match } = c;
   if (me.status === 'paused') {
     return show(h('h1', {}, 'Your introductions are paused'),
@@ -382,12 +370,12 @@ async function connectPage(c) {
 
 const connectTabs = (on) => h('nav', { class: 'pulse-tabs', 'aria-label': 'Connect' },
   h('a', { href: '#/connect', 'aria-current': on === 'connect' ? 'page' : false }, 'My connection'),
-  h('a', { href: '#/pulse', 'aria-current': on === 'pulse' ? 'page' : false }, '⌁ Pulse'));
+  h('a', { href: '#/pulse', 'aria-current': on === 'pulse' ? 'page' : false }, h('span', { class: 'home-wave', 'aria-hidden': 'true' }, '⌁'), 'Pulse'));
 
 function closedPage() {
   show(bigHeart(false), h('h1', { class: 'center' }, 'Every chapter matters.'),
     h('p', { class: 'center' }, 'Your connection has closed. You are free for a new introduction whenever you are ready.'),
-    havenLink(), link('#/connect', 'Return to matchmaking'), link('#/past', 'Past connections', 'secondary'), link('#/', 'Return home', 'secondary'));
+    havenLink(), link('#/connect', 'Return to matchmaking'), link('#/past', 'Past connections', 'secondary'), link('#/explore', 'Explore', 'secondary'));
 }
 
 function howPage() {
@@ -487,8 +475,10 @@ function letterCard(l) {
 const STAGE_PAGES = {
   async offered(m) {
     if (m.decision?.own) return decisionBlock(m, {});
-    return [h('span', { class: 'eyebrow center' }, 'A new connection'), bigHeart(), h('h1', { class: 'center' }, 'Someone worth knowing.'),
-      h('p', { class: 'center' }, 'Their name and photos stay private until after your first date.'),
+    return [h('span', { class: 'eyebrow center' }, 'A new connection'), bigHeart(),
+      m.known ? h('h1', { class: 'center' }, `${m.known.firstName}, ${m.known.age}.`) : h('h1', { class: 'center' }, 'Someone worth knowing.'),
+      h('p', { class: 'center' }, m.known ? 'You met in Pulse. Photos and the rest of their profile stay private until after your first date.'
+        : 'Their name and photos stay private until after your first date.'),
       ...whyMatched(m),
       h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, 'Accept introduction'),
       declineButton('Not now'),
@@ -738,7 +728,10 @@ async function messagesPage({ match }) {
 // ---------- explore ----------
 
 async function explorePage() {
+  await loadToday();
   show(h('h1', {}, 'Discover. Reflect. Grow.'), h('p', {}, 'Get to know the person you bring to love.'),
+    h('a', { class: 'daily', href: '#/reflection' }, h('span', { class: 'eyebrow' }, 'Your daily discovery · 2 min'), h('h2', {}, dailyPrompt()), h('small', {}, 'Discover yourself →')),
+    h('h2', {}, 'Explore your world'),
     h('div', { class: 'grid' }, exploreTiles()),
     h('h2', {}, 'Care for yourself'), havenLink(),
     line('◉', 'Conversation Room', 'Share your perspective', '#/poll'),
@@ -840,7 +833,7 @@ async function reflectionPage() {
   const prompt = dailyPrompt();
   const { writings } = await api('GET', '/v1/me/writings');
   const past = writings.filter((w) => w.kind === 'daily_reflection').slice(0, 5);
-  show(back('#/'), h('span', { class: 'eyebrow' }, 'Your daily discovery'), h('h1', {}, prompt),
+  show(back('#/explore'), h('span', { class: 'eyebrow' }, 'Your daily discovery'), h('h1', {}, prompt),
     h('form', { onsubmit: act(async (ev) => { await api('POST', '/v1/me/writings', { kind: 'daily_reflection', prompt, body: formData(ev.target).body }); clearDraft('daily'); }, { message: 'Saved privately.' }) },
       draftArea('daily', { name: 'body', required: true, maxlength: 5000, placeholder: 'I feel loved when…', 'aria-label': 'Your reflection' }),
       h('button', { type: 'submit', class: 'primary' }, 'Save private reflection')),
@@ -908,7 +901,7 @@ const FEELINGS = [
 ];
 
 function havenPage() {
-  show(back('#/'),
+  show(back('#/explore'),
     h('div', { class: 'comfort' }, h('span', { class: 'eyebrow' }, 'The Haven'), h('h1', {}, 'Some days, your heart needs somewhere to rest.'), h('p', {}, 'Choose what feels helpful today.')),
     h('h2', {}, 'How are you feeling?'),
     h('div', { class: 'grid' }, FEELINGS.map(([g, label], i) => tile(g, label, 'Find support →', `#/feeling/${i}`, i))),
@@ -1172,8 +1165,11 @@ const MOODS = { happy: ['😊', 'Happy'], reflective: ['🌙', 'Reflective'], ta
 const STARTERS = ['What is something you are genuinely excited about?', 'What would your ideal Sunday look like?', 'What is something life has taught you recently?',
   'What small thing always makes you smile?', 'If you could learn one new skill, what would it be?'];
 const pulseState = { mood: null, filter: 'same', starter: 0, choice: null, warn: null };
+const WAVE = 'M0 35H43L57 22L69 8L83 55L100 20L113 35H143L156 25L166 44L181 5L195 55L210 35H300';
 const wave = (cls = 'pulsewave') => svg('svg', { class: cls, viewBox: '0 0 300 65', 'aria-hidden': 'true' },
-  svg('path', { d: 'M0 35H43L57 22L69 8L83 55L100 20L113 35H143L156 25L166 44L181 5L195 55L210 35H300', stroke: '#c690ee', 'stroke-width': '3', fill: 'none', 'stroke-linejoin': 'round' }));
+  svg('path', { class: 'wave-base', d: WAVE, stroke: '#b98bde', 'stroke-width': '2.5', fill: 'none', 'stroke-linejoin': 'round' }),
+  svg('path', { class: 'wave-signal', d: WAVE, pathLength: '100', stroke: '#f9e2ff', 'stroke-width': '3.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+  svg('circle', { class: 'wave-dot', r: '3', fill: '#fff4ff' }, svg('animateMotion', { dur: '2.2s', repeatCount: 'indefinite', path: WAVE })));
 const pulseEntry = () => h('a', { class: 'pulseentry', href: '#/pulse' }, h('span', { class: 'eyebrow' }, 'Pulse · Connect now'),
   h('b', {}, 'Who’s on your wavelength?'), wave(), h('small', {}, 'Share your mood. Enjoy a meaningful conversation. →'));
 const moodLabel = (m) => (MOODS[m] ? MOODS[m][1] : 'Here');
@@ -1186,6 +1182,7 @@ function clock(endsAt) {
 
 async function pulsePage(c, sub, arg) {
   clearInterval(pulseClock);
+  if (!sub) homeMode.set('pulse');
   if (c.me.status !== 'active') {
     return show(connectTabs('pulse'), h('div', { class: 'pulsehero' }, h('span', { class: 'eyebrow' }, 'Pulse · In this moment'), h('h1', {}, 'What’s your energy today?'), wave(),
       h('p', {}, 'Pulse opens once your identity is verified, so everyone you meet here is who they say they are.')));
@@ -1204,6 +1201,8 @@ async function pulsePage(c, sub, arg) {
   show(
     connectTabs('pulse'),
     h('div', { class: 'pulsehero' }, h('span', { class: 'eyebrow' }, 'Pulse · In this moment'), h('h1', {}, 'What’s your energy today?'), wave(), h('p', {}, 'Find someone on your wavelength.')),
+    h('p', {}, 'Five messages each · Up to three Moments per 24 hours · No paid extensions.'),
+    p.momentsLeftToday === 0 ? card(h('p', {}, 'You have had three Moments in the last 24 hours. Pulse will be ready for you again soon.')) : null,
     p.incoming.map((i) => card(h('div', { class: 'pulserow' }, avatar(i.firstName, i.mood), h('div', {}, h('b', {}, `${i.firstName} would like a Moment with you`),
       h('br'), h('small', {}, `${moodLabel(i.mood)} · invitation expires in ${clock(i.expiresAt)}`))),
       h('button', { class: 'primary', onclick: act(() => api('POST', `/v1/me/pulse/invitations/${i.id}`, { action: 'accept' }), { go: '#/pulse/moment' }) }, `Accept · talk with ${i.firstName}`),
@@ -1227,8 +1226,7 @@ async function pulsePage(c, sub, arg) {
       x.status ? h('p', {}, x.status) : null))
       : card(h('p', {}, pulseState.filter === 'same' ? 'No one shares this mood right now. Try Everyone.' : 'No one is available right now. Share your mood and check back soon.')),
     p.me ? null : h('p', { class: 'muted' }, 'Share your mood to connect with someone.'),
-    link('#/pulse/saved', 'My saved Moments', 'secondary'),
-    h('p', { class: 'pulse-note' }, 'First names and moods only. Moments last 30 minutes, contact details stay protected, and either of you can leave at any time.'));
+    h('p', { class: 'pulse-note' }, 'First names and moods only. Contact details stay protected, and either of you can leave at any time.'));
   pulseClock = setInterval(() => { if (location.hash !== '#/pulse') clearInterval(pulseClock); }, 1000);
 }
 
@@ -1244,7 +1242,7 @@ function pulseInvitePage(p, ref) {
   show(back('#/pulse'),
     h('div', { class: 'pulseduo' }, avatar(ctxCache.profile.firstName, p.me?.mood), '✧', avatar(person.firstName, person.mood)),
     h('h1', { class: 'center' }, 'A shared moment.'), h('p', { class: 'center' }, `${person.firstName} is available to talk.`),
-    card(h('b', {}, '30 minutes. Two people. No pressure.'), h('p', {}, 'Contact details and full identities stay private. Either of you can leave at any time.')),
+    card(h('b', {}, 'Five short messages each. Up to 15 minutes.'), h('p', {}, 'No repeat Moment with the same member within 24 hours. Contact details and full identities stay private. Either of you can leave at any time.')),
     h('button', { class: 'primary', onclick: act(() => api('POST', '/v1/me/pulse/invitations', { ref }), { message: `Invitation sent to ${person.firstName}.`, go: '#/pulse' }) }, `Invite ${person.firstName}`),
     link('#/pulse', 'Maybe later', 'secondary'));
 }
@@ -1258,34 +1256,32 @@ async function pulseMomentPage(p) {
     return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'Let’s see what unfolds.'), h('p', {}, `Your choice stays private. ${name} decides independently.`)),
       link('#/pulse', 'Return to Pulse', 'secondary'));
   }
+  // "Propose a match" appears only when you could start a romantic journey: no connection, matchmaking on.
+  const status = await api('GET', '/v1/me/matching/status').catch(() => ({ paused: false }));
+  const canPropose = !ctxCache.match && !status.paused;
+  const propose = (label = 'Propose a match') => (canPropose
+    ? h('button', { class: 'primary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/decision`, { choice: 'romantic' })) }, label) : null);
   if (m.status === 'deciding') {
-    const CHOICES = [['leave', 'I enjoyed it. Leave it here.'], ['again', 'I would like another conversation.'], ['romantic', 'I would like to explore something romantic.']];
-    const opts = CHOICES.map(([v, l]) => h('button', { type: 'button', class: 'option', 'aria-pressed': String(pulseState.choice === v), onclick: (e) => {
-      pulseState.choice = v; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true');
-    } }, l));
-    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'Some moments stay with us.'), h('p', {}, 'How did you feel about your conversation?')),
-      h('div', { role: 'group', 'aria-label': 'Your private choice' }, opts),
-      h('p', { class: 'muted' }, `Private: ${name} only learns a result you both chose.`),
-      h('button', { class: 'primary', onclick: (ev) => {
-        if (!pulseState.choice) return toast('Choose how you feel first.');
-        return act(async () => { const r = await api('POST', `/v1/me/pulse/moments/${m.id}/decision`, { choice: pulseState.choice }); pulseState.choice = null; return r; })(ev);
-      } }, 'Confirm my private choice'));
+    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'Leave a little mystery.'), h('p', {}, 'Your Moment is complete.')),
+      propose(),
+      h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/decision`, { choice: 'leave' })) }, 'Leave it here'),
+      h('p', { class: 'muted center' }, `Private: ${name} only learns if you both propose.`));
   }
   // Active conversation.
   const timer = h('span', { id: 'pulseTime' }, clock(m.endsAt));
-  const input = h('input', { id: 'pulseMessage', type: 'text', maxlength: 1000, placeholder: 'Share a thought…', autocomplete: 'off', 'aria-label': 'Your message' });
+  const input = h('input', { id: 'pulseMessage', type: 'text', maxlength: 250, placeholder: 'Share a thought…', autocomplete: 'off', 'aria-label': 'Your message' });
   const warn = h('div', { role: 'alert' }, pulseState.warn ? h('div', { class: 'pulsewarn' }, pulseState.warn) : null);
   show(
     h('div', { class: 'pulserow' }, avatar(name, m.otherMood), h('div', {}, h('h2', {}, name), h('small', {}, '● Your Moment is active')),
       h('a', { class: 'pulsemini', href: '#/pulse/safety', 'aria-label': 'Conversation controls' }, '⋯')),
-    h('div', { class: 'pulsetimer' }, 'Time together', timer),
+    h('div', { class: 'pulsetimer' }, `${m.messagesLeft} of 5 messages left`, timer),
     h('div', { class: 'pulseprompt' }, h('span', { class: 'eyebrow' }, 'A conversation spark'), h('h2', { id: 'starter' }, STARTERS[pulseState.starter % STARTERS.length]),
       h('button', { class: 'pulsemini', onclick: () => { pulseState.starter += 1; document.getElementById('starter').textContent = STARTERS[pulseState.starter % STARTERS.length]; } }, 'Another question')),
     h('div', { role: 'log', 'aria-label': 'Conversation', 'aria-live': 'polite' },
       m.messages.length ? m.messages.map((x) => h('div', { class: `pulsebubble${x.from === 'you' ? ' mine' : ''}` }, x.body))
         : h('p', { class: 'muted center' }, `Say hello to ${name}. Try the spark above if you like.`)),
     warn,
-    h('form', { class: 'compose', onsubmit: act(async () => {
+    m.messagesLeft > 0 ? h('form', { class: 'compose', onsubmit: act(async () => {
       warn.replaceChildren();
       try { await api('POST', `/v1/me/pulse/moments/${m.id}/messages`, { body: input.value }); input.value = ''; pulseState.warn = null; }
       catch (e) {
@@ -1293,14 +1289,10 @@ async function pulseMomentPage(p) {
         if (e.code === 'identity_protected') { pulseState.warn = e.message; warn.replaceChildren(h('div', { class: 'pulsewarn' }, e.message)); }
         throw e;
       }
-    }) }, input, h('button', { type: 'submit', class: 'pulsemini' }, 'Send ↑')),
+    }) }, input, h('button', { type: 'submit', class: 'pulsemini' }, 'Send ↑'))
+      : card(h('p', {}, 'Your five messages are complete. Leave a little mystery.')),
     h('p', { class: 'pulse-note' }, 'Contact details stay protected until a mutual unveiling.'),
-    m.extensionRequest === 'them'
-      ? card(h('b', {}, `${name} would like 15 more minutes.`),
-        h('button', { class: 'primary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'accept' }), { message: '15 more minutes together.' }) }, 'Yes, a little more time'),
-        h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'decline' })) }, 'Not this time'))
-      : m.extensionRequest === 'you' ? card(h('p', {}, `Waiting for ${name} to agree to more time.`))
-        : m.extensionsLeft > 0 ? h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/extension`, { action: 'request' }), { message: 'Request sent.' }) }, 'Request more time') : null,
+    propose(),
     h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/moments/${m.id}/finish`)) }, 'Finish our Moment'));
   pulseClock = setInterval(() => {
     const el = document.getElementById('pulseTime');
@@ -1314,16 +1306,16 @@ async function pulseOutcomePage(o) {
   await api('POST', `/v1/me/pulse/moments/${o.momentId}/seen`).catch(() => {});
   if (o.result === 'matched') {
     return show(bigHeart(true), h('h1', { class: 'center' }, 'The feeling is mutual.'),
-      h('p', { class: 'center' }, `You and ${o.otherName} both chose to explore something romantic, and matchmaking agrees you are a good fit. Your introduction is waiting — you will both accept it, then write your love letters.`),
+      h('p', { class: 'center' }, `You and ${o.otherName} both proposed a match, and matchmaking agrees you are a good fit. Your introduction is waiting — you will both accept it, then write your love letters.`),
       link('#/connect', 'Go to your connection', 'primary rose'));
   }
-  if (o.result === 'again' || o.result === 'not_eligible') {
-    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'The feeling is mutual.'), h('p', {}, `You and ${o.otherName} would both like another Moment.`)),
-      o.result === 'not_eligible' ? card(h('p', {}, 'A romantic introduction only begins when matchmaking requirements fit for both of you and you are both free to start one. We have saved this as a Moment instead.')) : null,
-      link('#/pulse/saved', 'View saved Moments'), link('#/pulse', 'Return to Pulse', 'secondary'));
+  if (o.result === 'not_eligible') {
+    return show(h('div', { class: 'pulsehero center' }, h('h1', {}, 'The feeling is mutual.'), h('p', {}, 'Both expressed romantic interest.')),
+      card(h('p', {}, 'A romantic introduction only begins when matchmaking requirements fit for both of you and you are both free to start one. This time, they do not.')),
+      link('#/pulse', 'Return to Pulse'));
   }
   show(h('div', { class: 'comfort' }, h('h1', {}, 'A moment worth having.'), h('p', {}, 'Not every connection needs to become a love story.')),
-    card(h('p', {}, 'Your conversation has closed.')), link('#/pulse', 'Return to Pulse'));
+    card(h('p', {}, 'Your conversation has closed. No repeat Moment with this member for 24 hours.')), link('#/pulse', 'Return to Pulse'));
 }
 
 function pulseSavedPage(p) {
