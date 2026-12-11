@@ -22,6 +22,8 @@ import { pulseRoutes } from './pulse-routes.ts';
 import { contentRoutes } from './content-routes.ts';
 import { discoveryRoutes } from './discovery-routes.ts';
 import type { DiscoveryAI } from '../../../packages/discovery/src/index.ts';
+import type { Mailer, ErrorReporter } from './services.ts';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** One query for matchmaking candidates, shared by the matching job and the Pulse romantic path. */
 export const CANDIDATE_SQL = `SELECT a.id, p.date_of_birth AS "dateOfBirth", p.gender, p.seeking_genders AS "seekingGenders", p.city,
@@ -46,6 +48,31 @@ export interface ApiConfig {
   readonly staticSites?: readonly { prefix: string; dir: string }[];
   /** Optional adaptive-question provider (server-side credentials). Absent: reviewed questions only. */
   readonly discoveryAI?: DiscoveryAI;
+  /** Hosted environments. When set, creating an account requires this invite code (private staging). */
+  readonly inviteCode?: string;
+  /** Shows a test-environment banner and asks search engines not to index anything. */
+  readonly staging?: boolean;
+  /** Behind a hosting proxy: read the client address from X-Forwarded-For, skipping this many trusted hops
+   *  from the right (0 = the last entry, which the proxy itself appends). Absent: first entry (local dev/tests). */
+  readonly trustedProxyHops?: number;
+  /** Sends password-reset emails. Absent: password reset is unavailable and says so. */
+  readonly mailer?: Mailer;
+  /** Public address used in emailed links, e.g. https://unveiled-staging.evervowweddings.com */
+  readonly publicUrl?: string;
+  readonly errorReporter?: ErrorReporter;
+}
+
+/** Constant-time comparison for shared secrets such as the invite code. */
+function sameSecret(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** Client address used for rate limiting. Only the hosting proxy's own entry is trusted in production. */
+export function clientAddress(forwarded: string | string[] | undefined, socketAddress: string | undefined, trustedHops?: number): string {
+  const list = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (trustedHops === undefined) return list[0] ?? socketAddress ?? 'unknown';
+  return list[list.length - 1 - trustedHops] ?? socketAddress ?? 'unknown';
 }
 
 // ---- HTTP plumbing ------------------------------------------------------------------------------------------
@@ -273,6 +300,52 @@ export function createApi(config: ApiConfig): Server {
   const routes: Record<string, Handler> = {
     'GET /v1/health': async ({ res }) => send(res, 200, { ok: true }),
 
+    /** Public, non-secret settings the app needs before sign-in. */
+    'GET /v1/config': async ({ res }) => send(res, 200, {
+      staging: config.staging === true, inviteRequired: Boolean(config.inviteCode), passwordReset: Boolean(config.mailer && config.publicUrl),
+    }),
+
+    // Password reset. The answer is the same whether or not the address has an account, so the endpoint cannot be
+    // used to find out who is a member. Links are single-use, expire after 30 minutes, and sign out every device.
+    'POST /v1/auth/password-reset': async ({ res, body, clientKey }) => {
+      authLimiter.check(`reset:${clientKey}`, now().getTime());
+      if (!config.mailer || !config.publicUrl) throw new HttpError(503, 'reset_unavailable', 'Password reset is not available yet. Please contact support.');
+      const email = validateEmail(body['email']);
+      if (!email.ok) throw new HttpError(422, 'validation_failed', 'Please enter a valid email address.');
+      authLimiter.check(`reset-email:${email.value}`, now().getTime());
+      const [acct] = await q<{ id: string }>(`SELECT id FROM accounts WHERE email = $1 AND status NOT IN ('deleted', 'suspended')`, [email.value]);
+      if (acct) {
+        const token = randomBytes(32).toString('base64url');
+        await q(`INSERT INTO password_resets (account_id, token_hash, expires_at) VALUES ($1, $2, $3) RETURNING id`,
+          [acct.id, hashSessionToken(token, sessionPepper), new Date(now().getTime() + 30 * 60_000)]);
+        const link = `${config.publicUrl.replace(/\/$/, '')}/app/#/reset/${token}`;
+        try {
+          await config.mailer.send({ to: email.value, subject: 'Reset your Unveiled password', text:
+            `Someone asked to reset the password for this Unveiled account.\n\nTo choose a new password, open this link within 30 minutes:\n${link}\n\n` +
+            `If this wasn't you, you can ignore this email; your password won't change.\n\nUnveiled by EverVow` });
+        } catch (e) {
+          config.errorReporter?.report(e, { method: 'POST', route: '/v1/auth/password-reset (mail)' });
+        }
+      }
+      send(res, 202, { message: 'If that address has an account, we have emailed a link to reset the password.' });
+    },
+
+    'POST /v1/auth/password-reset/confirm': async ({ res, body, clientKey }) => {
+      authLimiter.check(`reset-confirm:${clientKey}`, now().getTime());
+      const token = typeof body['token'] === 'string' ? body['token'].trim() : '';
+      const password = validatePassword(body['password']);
+      if (!password.ok) throw new HttpError(422, 'validation_failed', 'Please choose a stronger password.', password.errors);
+      if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new HttpError(404, 'not_found', 'This reset link has expired or was already used. Request a new one.');
+      const hash = await hashPassword(password.value);
+      try {
+        await q(`SELECT use_password_reset($1, $2)`, [hashSessionToken(token, sessionPepper), hash]);
+      } catch (e) {
+        if (e instanceof DbError && e.code === 'P0002') throw new HttpError(404, 'reset_link_invalid', 'This reset link has expired or was already used. Request a new one.');
+        throw e;
+      }
+      send(res, 200, { message: 'Your password has been changed. Please sign in again.' });
+    },
+
     'POST /v1/auth/register': async ({ res, body, clientKey }) => {
       authLimiter.check(`register:${clientKey}`, now().getTime());
       const email = validateEmail(body['email']);
@@ -282,6 +355,9 @@ export function createApi(config: ApiConfig): Server {
       const errors = [email, password, dob].flatMap((r) => (r.ok ? [] : r.errors));
       if (!policy) errors.push('please accept the terms and privacy policy');
       if (errors.length || !email.ok || !password.ok) throw new HttpError(422, 'validation_failed', 'Please check your details.', errors);
+      if (config.inviteCode && !(typeof body['inviteCode'] === 'string' && sameSecret(body['inviteCode'].trim(), config.inviteCode))) {
+        throw new HttpError(403, 'invite_required', 'Unveiled is in private testing. Please enter the invite code you were given.');
+      }
       const hash = await hashPassword(password.value);
       const existing = await q(`SELECT id FROM accounts WHERE email = $1 AND status <> 'deleted'`, [email.value]);
       if (existing.length) throw new HttpError(409, 'registration_failed', 'We could not create an account with these details.');
@@ -541,6 +617,8 @@ export function createApi(config: ApiConfig): Server {
   }
 
   return createServer(async (req, res) => {
+    let routeKey = '';
+    if (config.staging) res.setHeader('x-robots-tag', 'noindex, nofollow');
     try {
       const rawPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (req.method === 'GET' && config.staticSites) {
@@ -555,15 +633,23 @@ export function createApi(config: ApiConfig): Server {
         }
       }
       const path = rawPath.replace(/\/+$/, '') || '/';
+      if (req.method === 'GET' && path === '/robots.txt') {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        return void res.end(config.staging ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nDisallow: /v1/\nDisallow: /staff/\n');
+      }
       const found = match(req.method ?? 'GET', path);
+      routeKey = found ? `${req.method} ${Object.entries(routes).find(([, h]) => h === found.handler)?.[0].split(' ')[1] ?? path}` : '';
       if (!found) throw new HttpError(404, 'not_found', 'Not found.');
       const body = await readJson(req);
-      const clientKey = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'unknown').split(',')[0]!.trim();
+      const clientKey = clientAddress(req.headers['x-forwarded-for'], req.socket.remoteAddress, config.trustedProxyHops);
       await found.handler({ req, res, body, params: found.params, clientKey });
       if (!res.headersSent) send(res, 204, undefined);
     } catch (e) {
       const err = e instanceof HttpError ? e : e instanceof DbError ? fromDbError(e) : new HttpError(500, 'internal', 'Something went wrong.');
-      if (err.status === 500) console.error(e);
+      if (err.status === 500) {
+        console.error(e);
+        config.errorReporter?.report(e, { method: req.method ?? 'GET', route: routeKey || 'unmatched' });
+      }
       if (!res.headersSent) send(res, err.status, { error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) });
     }
   });
