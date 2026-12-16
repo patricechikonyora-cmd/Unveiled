@@ -1,0 +1,17 @@
+{
+  // Free way to try Unveiled: GitHub Codespaces runs the real app (server + database + fictional demo members)
+  // inside GitHub and opens it in your browser. Personal GitHub accounts include free monthly Codespaces hours.
+  // Guide: docs/try-it-in-codespaces.md
+  "name": "Unveiled demo (fictional data)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "hostRequirements": { "cpus": 2 },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql postgresql-client",
+  "postStartCommand": "nohup bash -c 'npm run demo' > /tmp/unveiled-demo.log 2>&1 &",
+  "forwardPorts": [8080],
+  "portsAttributes": {
+    "8080": { "label": "Unveiled", "onAutoForward": "openBrowser" }
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["docs/try-it-in-codespaces.md"] }
+  }
+}
