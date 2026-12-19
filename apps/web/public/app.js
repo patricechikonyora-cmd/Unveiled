@@ -577,21 +577,27 @@ const YES_PHRASES = [
 ];
 let lastYesPhrase = -1;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function yesMoment(save) {
+async function yesMoment(save, next = render) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = Math.floor(Math.random() * YES_PHRASES.length);
   if (i === lastYesPhrase) i = (i + 1) % YES_PHRASES.length;
   lastYesPhrase = i;
   const overlay = h('div', { class: `yes-moment${calm ? ' calm' : ''}`, role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'yes-glow', 'aria-hidden': 'true' }), h('div', { class: 'yes-ring r1', 'aria-hidden': 'true' }),
-    h('div', { class: 'yes-ring r2', 'aria-hidden': 'true' }), h('div', { class: 'yes-ring r3', 'aria-hidden': 'true' }),
-    h('div', { class: 'yes-heart', 'aria-hidden': 'true' }, '♥'),
+    h('div', { class: 'yes-glow', 'aria-hidden': 'true' }),
+    // A love radar: the beam searches, finds a heart, and the heart starts to signal.
+    h('div', { class: 'yes-radar', 'aria-hidden': 'true' },
+      h('div', { class: 'radar-grid' }), h('div', { class: 'radar-sweep' }),
+      h('div', { class: 'radar-found' }, h('i', { class: 'sig s1' }), h('i', { class: 'sig s2' }), h('i', { class: 'sig s3' }),
+        h('span', { class: 'yes-heart' }, '♥'))),
     h('p', { class: 'yes-phrase' }, YES_PHRASES[i]),
-    h('p', { class: 'yes-loading' }, 'Getting your date ready', h('span', { class: 'yes-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))));
+    h('p', { class: 'yes-loading' },
+      h('span', { class: 'yes-search', 'aria-hidden': 'true' }, 'Listening for a heartbeat…'),
+      h('span', { class: 'yes-ready' }, 'Getting your date ready', h('span', { class: 'yes-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))));
   document.body.append(overlay);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#2b0a3d');
   try {
-    await Promise.all([save(), pause(calm ? 1400 : 2600)]);
+    await Promise.all([save(), pause(calm ? 1600 : 3600)]);
+    await next(); // draw the next screen behind the moment, so the fade reveals it directly
     overlay.classList.add('leaving');
     await pause(calm ? 0 : 450);
   } finally {
@@ -609,7 +615,7 @@ function decisionBlock(m, { title, sub, yes, no, celebrate = false }) {
   return [bigHeart(), h('h1', { class: 'center' }, title), h('p', { class: 'center' }, sub),
     d?.otherInterested ? card(h('b', {}, '♥ Your match would like to meet you.'), h('p', {}, 'No pressure — only what feels right for you.')) : null,
     h('button', { class: 'primary rose', onclick: celebrate
-      ? act(() => yesMoment(() => api('POST', '/v1/me/match/decision', { decision: 'yes' })))
+      ? act(() => yesMoment(() => api('POST', '/v1/me/match/decision', { decision: 'yes' })), { then: async () => {} })
       : act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
     declineButton(no),
     respondBy(m)];
