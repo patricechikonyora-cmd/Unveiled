@@ -178,7 +178,7 @@ async function renderShell(signedIn, matched) {
 
 const ROUTES = {
   '': homeRoute, connect: connectPage, explore: explorePage, journey: journeyPage, you: youPage,
-  rooms: roomsPage, room: roomPage, report: reportPage, history: historyPage, sharing: sharingPage, account: accountPage, reflection: reflectionPage, letters: lettersPage,
+  install: installPage, rooms: roomsPage, room: roomPage, report: reportPage, history: historyPage, sharing: sharingPage, account: accountPage, reflection: reflectionPage, letters: lettersPage,
   lab: labPage, poll: pollPage, stories: storiesPage,
   haven: havenPage, feeling: feelingPage, guide: guidePage, breathe: breathePage, ground: groundPage, unsent: unsentPage,
   journal: journalPage, human: humanPage, help: helpPage,
@@ -199,7 +199,20 @@ async function loadConfig() {
   return appConfig;
 }
 
-async function render() {
+// Screen changes run one at a time. If the address changes while a screen is still loading, the newest one is
+// drawn as soon as the current load finishes, so a slow earlier screen can never replace the one asked for.
+let renderRunning = null;
+let renderAgain = false;
+function render() {
+  if (renderRunning) { renderAgain = true; return renderRunning; }
+  renderRunning = (async () => {
+    try { do { renderAgain = false; await renderOnce(); } while (renderAgain); }
+    finally { renderRunning = null; }
+  })();
+  return renderRunning;
+}
+
+async function renderOnce() {
   stopBreathing();
   let me = null;
   await loadConfig();
@@ -227,7 +240,27 @@ async function render() {
   return page(ctxCache, ...params.map(decodeURIComponent));
 }
 window.addEventListener('hashchange', () => render().catch(fatal));
-const fatal = (e) => show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e.message));
+const fatal = (e) => {
+  if (!navigator.onLine || e instanceof TypeError) {
+    // No connection: the app's own files may be stored on the phone, but member data never is.
+    return show(h('section', { class: 'offline' }, h('h1', {}, 'You’re offline.'),
+      h('p', {}, 'Unveiled needs a connection to show your matches, letters and answers. Everything you have shared is safe on our servers.'),
+      h('button', { class: 'primary', onclick: () => render().catch(fatal) }, 'Try again')));
+  }
+  return show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e.message));
+};
+addEventListener('online', () => { if (document.querySelector('.offline')) render().catch(fatal); });
+
+// ---------- installing on the home screen ----------
+// Registered only where the page links the web app manifest (the real app, not the design preview).
+if ('serviceWorker' in navigator && document.querySelector('link[rel="manifest"]')) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+let installPrompt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+addEventListener('appinstalled', () => { installPrompt = null; });
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // ---------- sign in / create account ----------
 
@@ -1269,6 +1302,25 @@ function accountPage() {
       h('button', { type: 'submit', class: 'secondary danger' }, 'Delete my account permanently')));
 }
 
+// Real install button where the browser offers one (Android, desktop Chrome and Edge); clear steps where it
+// doesn't (iPhone and iPad Safari). No button is shown that cannot do anything.
+function installPage() {
+  if (isInstalled()) return show(back('#/you'), h('h1', {}, 'Unveiled is on your home screen.'), h('p', {}, 'You’re using the installed app.'));
+  const steps = isIos()
+    ? h('ol', { class: 'steps' }, h('li', {}, 'Tap the Share button (the square with an arrow) at the bottom of Safari.'),
+        h('li', {}, 'Scroll down and tap “Add to Home Screen”.'), h('li', {}, 'Tap “Add”. Unveiled appears with its heart icon.'))
+    : h('ol', { class: 'steps' }, h('li', {}, 'Open your browser’s menu (⋮).'),
+        h('li', {}, 'Tap “Install app” or “Add to Home screen”.'), h('li', {}, 'Confirm. Unveiled appears with its heart icon.'));
+  show(back('#/you'), h('h1', {}, 'Add Unveiled to your home screen.'),
+    h('p', {}, 'It opens full screen like an app, without the app store. Nothing extra is downloaded beyond the app itself, and your private information stays on our servers, not on the phone.'),
+    installPrompt ? h('button', { class: 'primary', onclick: async () => {
+      const p = installPrompt; installPrompt = null; p.prompt();
+      const { outcome } = await p.userChoice;
+      if (outcome === 'accepted') toast('Unveiled is being added to your home screen.');
+      render().catch(fatal);
+    } }, 'Install Unveiled') : steps);
+}
+
 function youPage({ profile }) {
   show(h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, profile.firstName[0]), h('h1', {}, profile.firstName), h('p', {}, 'Your private profile')),
     line('❀', 'My Portrait', 'Your evolving reflections', '#/report'),
@@ -1278,6 +1330,7 @@ function youPage({ profile }) {
     line('∞', 'Past connections', 'Second chances', '#/past'),
     line('♧', 'Notifications', 'Updates on your journey', '#/updates'),
     line('⇩', 'Your data', 'Download a copy or delete your account', '#/account'),
+    isInstalled() ? null : line('▣', 'Add Unveiled to your home screen', 'Open it like an app, full screen', '#/install'),
     havenLink(),
     h('button', { class: 'ghost', onclick: act(async () => { await api('POST', '/v1/auth/logout'); store.clearAll(); }, { message: 'Signed out. Until next time.', go: '#/' }) }, 'Sign out'));
 }

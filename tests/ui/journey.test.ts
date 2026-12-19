@@ -184,6 +184,55 @@ test('staging: invite code on sign-up, test-version flag, and resetting a passwo
   await new Promise((r) => stagingServer.close(r));
 });
 
+test('installable: app manifest and icons, a service worker that never stores member data, and an offline screen', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/app/');
+  await page.waitForSelector('.w-primary');
+  const manifest = await page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]')!.getAttribute('href')!)).json());
+  assert.equal(manifest.name, 'Unveiled');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, './');
+  for (const size of ['192x192', '512x512']) assert.ok(manifest.icons.some((i: { sizes: string; type: string }) => i.sizes === size && i.type === 'image/png'), size);
+  assert.ok(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable'));
+  const icons = await page.evaluate(async () => Promise.all(['icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'].map(async (u) => {
+    const r = await fetch(u); const b = await createImageBitmap(await r.blob()); return [r.status, b.width];
+  })));
+  assert.deepEqual(icons, [[200, 180], [200, 192], [200, 512]]);
+  assert.equal(await page.getAttribute('link[rel="apple-touch-icon"]', 'href'), 'icons/icon-180.png');
+  // The service worker installs and stores only the app's own files.
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForSelector('.w-primary');
+  // Sign in so member data is fetched, then confirm none of it was stored.
+  await page.goto(base + '/app/#/signin');
+  await page.fill('input[name="email"]', 'amara@demo.test');
+  await page.fill('input[name="password"]', DEMO_PASSWORD);
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('nav.tabs a');
+  const stored = await page.evaluate(async () => {
+    const out: string[] = [];
+    for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url).pathname);
+    return out;
+  });
+  assert.ok(stored.includes('/app/app.js') && stored.includes('/app/assets/welcome-couple.webp'), stored.join(','));
+  assert.ok(stored.every((u: string) => !u.includes('/v1/')), 'no member data in the cache');
+  // You page offers the home-screen option; the install page never shows a button that can't work.
+  await page.goto(base + '/app/#/install');
+  await page.waitForSelector('text=Add Unveiled to your home screen.');
+  assert.ok(await page.locator('button:has-text("Install Unveiled"), ol.steps').count() >= 1);
+  // Offline: the stored app opens and explains, instead of a browser error page.
+  await ctx.setOffline(true);
+  await page.goto(base + '/app/');
+  await page.waitForSelector('text=You’re offline.');
+  assert.equal(await page.locator('text=Everything you have shared is safe on our servers.').count(), 1);
+  await snap(page, '95-offline');
+  await ctx.setOffline(false);
+  await page.click('button:has-text("Try again")');
+  await page.waitForSelector('nav.tabs a');
+  await ctx.close();
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();
