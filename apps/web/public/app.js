@@ -561,7 +561,46 @@ const declineButton = (label) => [
   h('p', { class: 'muted center' }, 'Choosing this closes the connection for you both. No reason needed.'),
 ];
 
-function decisionBlock(m, { title, sub, yes, no }) {
+// A short celebratory moment after saying yes to meeting: the whole screen glows in purple pulses with a sweet
+// phrase while the answer saves, then the next screen opens. Calm and brief with reduced motion.
+const YES_PHRASES = [
+  'Your future could be one dinner away.',
+  'Every love story starts with a yes.',
+  'Something beautiful is beginning.',
+  'Hearts first. Faces later.',
+  'The best conversation of your life might be next.',
+  'One table. Two hearts. Endless possibility.',
+  'Brave hearts write the sweetest stories.',
+  'Love is closer than you think.',
+  'You just said yes to possibility.',
+  'Tonight’s maybe could be tomorrow’s always.',
+];
+let lastYesPhrase = -1;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function yesMoment(save) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let i = Math.floor(Math.random() * YES_PHRASES.length);
+  if (i === lastYesPhrase) i = (i + 1) % YES_PHRASES.length;
+  lastYesPhrase = i;
+  const overlay = h('div', { class: `yes-moment${calm ? ' calm' : ''}`, role: 'status', 'aria-live': 'polite' },
+    h('div', { class: 'yes-glow', 'aria-hidden': 'true' }), h('div', { class: 'yes-ring r1', 'aria-hidden': 'true' }),
+    h('div', { class: 'yes-ring r2', 'aria-hidden': 'true' }), h('div', { class: 'yes-ring r3', 'aria-hidden': 'true' }),
+    h('div', { class: 'yes-heart', 'aria-hidden': 'true' }, '♥'),
+    h('p', { class: 'yes-phrase' }, YES_PHRASES[i]),
+    h('p', { class: 'yes-loading' }, 'Getting your date ready', h('span', { class: 'yes-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))));
+  document.body.append(overlay);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#2b0a3d');
+  try {
+    await Promise.all([save(), pause(calm ? 1400 : 2600)]);
+    overlay.classList.add('leaving');
+    await pause(calm ? 0 : 450);
+  } finally {
+    overlay.remove();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#fdfaff');
+  }
+}
+
+function decisionBlock(m, { title, sub, yes, no, celebrate = false }) {
   const d = m.decision;
   if (d?.own) {
     return [bigHeart(), h('h1', { class: 'center' }, 'One beautiful possibility.'),
@@ -569,7 +608,9 @@ function decisionBlock(m, { title, sub, yes, no }) {
   }
   return [bigHeart(), h('h1', { class: 'center' }, title), h('p', { class: 'center' }, sub),
     d?.otherInterested ? card(h('b', {}, '♥ Your match would like to meet you.'), h('p', {}, 'No pressure — only what feels right for you.')) : null,
-    h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
+    h('button', { class: 'primary rose', onclick: celebrate
+      ? act(() => yesMoment(() => api('POST', '/v1/me/match/decision', { decision: 'yes' })))
+      : act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
     declineButton(no),
     respondBy(m)];
 }
@@ -640,7 +681,7 @@ const STAGE_PAGES = {
   },
 
   async first_date_decision(m) {
-    return decisionBlock(m, { title: 'Shall we meet?', sub: 'Would you like to meet in person? Decide freely.', yes: 'Yes, I would love to', no: 'Not this time' });
+    return decisionBlock(m, { title: 'Shall we meet?', sub: 'Would you like to meet in person? Decide freely.', yes: 'Yes, I would love to', no: 'Not this time', celebrate: true });
   },
 
   async date_scheduling(m) {

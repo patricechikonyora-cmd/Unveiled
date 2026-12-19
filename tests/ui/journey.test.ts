@@ -316,10 +316,17 @@ test('two members and staff: from introduction to unveiling, through the real sc
   }
   await snap(amara.page, '06-decide-to-meet');
   await amara.page.click('button:has-text("Yes, I would love to")');
+  // A short glowing moment with a sweet phrase, then the next screen.
+  await amara.page.waitForSelector('.yes-moment[role="status"] .yes-phrase');
+  const phrase = await amara.page.textContent('.yes-phrase');
+  assert.ok(phrase && phrase.length > 10 && phrase.length < 60, String(phrase));
+  await snap(amara.page, '06b-yes-moment');
+  await amara.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 6000 });
   await amara.page.waitForSelector('text=Your match is making their own choice');
   await daniel.page.reload();
   await daniel.page.waitForSelector('text=Your match would like to meet you');
   await daniel.page.click('button:has-text("Yes, I would love to")');
+  await daniel.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 6000 });
 
   // Availability.
   const day = new Date(Date.now() + 3 * 86_400_000);
