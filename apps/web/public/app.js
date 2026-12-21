@@ -1,6 +1,7 @@
 // Unveiled member app — dependency-free. All rules are enforced by the API; this only presents them.
 // DOM is built with createElement/textContent (never innerHTML with data), so member text cannot inject markup.
 // Visual reference: the approved handoff design (docs/design/handoff/unveiled.html).
+import { createScene, foundAt, meetAfter } from './yes-moment.js';
 
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
@@ -561,8 +562,9 @@ const declineButton = (label) => [
   h('p', { class: 'muted center' }, 'Choosing this closes the connection for you both. No reason needed.'),
 ];
 
-// A short celebratory moment after saying yes to meeting: the whole screen glows in purple pulses with a sweet
-// phrase while the answer saves, then the next screen opens. Calm and brief with reduced motion.
+// A short moment after saying yes to meeting. The search on screen lasts as long as the answer really takes to
+// save, and the ending follows the server's reply: both said yes, or yours is in and theirs is still to come.
+// A tap skips ahead once the answer is saved.
 const YES_PHRASES = [
   'Your future could be one dinner away.',
   'Every love story starts with a yes.',
@@ -575,34 +577,62 @@ const YES_PHRASES = [
   'You just said yes to possibility.',
   'Tonight’s maybe could be tomorrow’s always.',
 ];
-let lastYesPhrase = -1;
+const WAITING_PHRASES = [
+  'Every love story starts with a yes.',
+  'Brave hearts write the sweetest stories.',
+  'You just said yes to possibility.',
+  'Hearts first. Faces later.',
+];
+let lastYesPhrase = '';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function yesMoment(save, next = render) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let i = Math.floor(Math.random() * YES_PHRASES.length);
-  if (i === lastYesPhrase) i = (i + 1) % YES_PHRASES.length;
-  lastYesPhrase = i;
-  const overlay = h('div', { class: `yes-moment${calm ? ' calm' : ''}`, role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'yes-glow', 'aria-hidden': 'true' }),
-    // A love radar: the beam searches, finds a heart, and the heart starts to signal.
-    h('div', { class: 'yes-radar', 'aria-hidden': 'true' },
-      h('div', { class: 'radar-grid' }), h('div', { class: 'radar-sweep' }),
-      h('div', { class: 'radar-found' }, h('i', { class: 'sig s1' }), h('i', { class: 'sig s2' }), h('i', { class: 'sig s3' }),
-        h('span', { class: 'yes-heart' }, '♥'))),
-    h('p', { class: 'yes-phrase' }, YES_PHRASES[i]),
-    h('p', { class: 'yes-loading' },
-      h('span', { class: 'yes-search', 'aria-hidden': 'true' }, 'Listening for a heartbeat…'),
-      h('span', { class: 'yes-ready' }, 'Getting your date ready', h('span', { class: 'yes-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')))));
+  const canvas = h('canvas', { 'aria-hidden': 'true' });
+  const phrase = h('p', { class: 'yes-phrase' });
+  const status = h('p', { class: 'yes-ready' });
+  const overlay = h('div', { class: `yes-moment${calm ? ' calm' : ''}` }, canvas,
+    h('p', { class: 'yes-search' }, 'Saving your answer'), h('div', { class: 'yes-words', role: 'status' }, phrase, status));
   document.body.append(overlay);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#2b0a3d');
+  const theme = document.querySelector('meta[name="theme-color"]');
+  theme?.setAttribute('content', '#2d0a3c');
+  const scene = createScene(canvas);
+  const start = performance.now();
+  const now = () => (performance.now() - start) / 1000;
+  let found = Infinity, both = false, frame = 0;
+  const paint = () => { if (calm) scene.draw(found === Infinity ? 0.6 : 100, found === Infinity ? Infinity : 97.6, both); else scene.draw(now(), found, both); };
+  // If a phone cannot keep up, draw fewer pixels rather than fewer frames.
+  let last = 0, slow = 0, sharp = 2;
+  const tick = (at = 0) => {
+    if (last && at - last > 26) slow += 1;
+    last = at;
+    if (slow >= 5 && sharp > 1) { sharp = sharp > 1.5 ? 1.5 : 1; slow = 0; scene.resize(sharp); }
+    paint(); frame = requestAnimationFrame(tick);
+  };
+  const resized = () => { scene.resize(); paint(); };
+  addEventListener('resize', resized);
+  if (calm) paint(); else tick();
   try {
-    await Promise.all([save(), pause(calm ? 1600 : 3600)]);
+    const saved = await save();
+    both = saved?.stage === 'date_scheduling';
+    const pool = (both ? YES_PHRASES : WAITING_PHRASES).filter((x) => x !== lastYesPhrase);
+    lastYesPhrase = pool[Math.floor(Math.random() * pool.length)];
+    const skip = new Promise((r) => overlay.addEventListener('pointerdown', r, { once: true }));
+    found = calm ? 0 : foundAt(now());
+    await Promise.race([skip, pause((found - now()) * 1000)]);
+    overlay.style.setProperty('--words-in', `${meetAfter(both) + 0.2}s`);
+    overlay.classList.add('found');
+    phrase.textContent = lastYesPhrase;
+    status.textContent = both ? 'You both said yes. Let’s find a time.' : 'Your yes is saved. Now it’s their turn.';
+    if (calm) paint();
+    await Promise.race([skip, pause(calm ? 2200 : (meetAfter(both) + 2.3) * 1000)]);
     await next(); // draw the next screen behind the moment, so the fade reveals it directly
     overlay.classList.add('leaving');
     await pause(calm ? 0 : 450);
   } finally {
+    cancelAnimationFrame(frame);
+    removeEventListener('resize', resized);
     overlay.remove();
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#fdfaff');
+    theme?.setAttribute('content', '#fdfaff');
   }
 }
 
