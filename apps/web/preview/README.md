@@ -16,4 +16,4 @@ The preview replaces `EventSource` with a stand-in so live updates behave as the
 Pulse members in the preview (Tari, Jay, Noni, Tino, Sam, Kae) are fictional samples.
 Demo data only; nothing is saved or sent.
 
-`yes-moment.js` (imported by `app.js`) is also copied from `../public/`.
+`yes-moment.js` and `icons.js` (imported by `app.js`) are also copied from `../public/`.
