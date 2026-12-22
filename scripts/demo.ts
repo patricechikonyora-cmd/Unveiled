@@ -52,7 +52,7 @@ export async function seed(url: string): Promise<void> {
     psql(url, `
       INSERT INTO profiles (account_id, first_name, date_of_birth, gender, seeking_genders, city, country_code, intent, about)
       VALUES ('${id}', ${lit(m.first)}, '${m.dob}', '${m.gender}', '{${m.seeking}}', 'Boston', 'US', 'marriage',
-              'Synthetic demo member. Loves long walks, family dinners and a good book.');
+              'Loves long walks, family dinners and a good book.');
       INSERT INTO match_preferences (account_id, age_min, age_max) VALUES ('${id}', 25, 45);
       INSERT INTO member_attributes (account_id, key, value) VALUES ('${id}', 'faith', 'christian'), ('${id}', 'wants_children', 'yes');
       INSERT INTO consent_records (account_id, purpose, policy_version) VALUES ('${id}', 'terms_and_privacy', 'demo');
@@ -73,6 +73,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     db: new PsqlDb(url),
     sessionPepper: process.env['SESSION_PEPPER'] ?? randomBytes(32).toString('base64'),
     secureCookies: false,
+    staging: true, // shows "Test version" and says plainly that no safety team is on duty
     staticSites: [
       { prefix: '/app/', dir: join(root, 'apps/web/public') },
       { prefix: '/staff/', dir: join(root, 'apps/admin/public') },

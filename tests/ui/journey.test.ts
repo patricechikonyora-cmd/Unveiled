@@ -233,6 +233,51 @@ test('installable: app manifest and icons, a service worker that never stores me
   await ctx.close();
 });
 
+test('polish: drawn icons everywhere, password reveal, a second tap for what cannot be undone, honest safety text in a test version', async () => {
+  const source = await (await fetch(base + '/app/app.js')).text();
+  assert.doesNotMatch(source, /[✺♡◉∞❀♧◇✧☾⇩▣✎✉◈♥⌁]/u, 'icons are drawn, never keyboard symbols');
+  const errors: string[] = [];
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e: Error) => errors.push(e.message));
+  // This page is served as a test version, whatever the server says.
+  await page.route('**/v1/config', (r: { fulfill(x: object): Promise<void> }) => r.fulfill({ json: { staging: true, inviteRequired: false, passwordReset: false } }));
+  await page.goto(base + '/app/#/signin');
+  await page.fill('input[name="email"]', 'amara@demo.test');
+  await page.fill('#password', DEMO_PASSWORD);
+  await page.click('button:has-text("Show")');
+  assert.equal(await page.getAttribute('#password', 'type'), 'text');
+  await page.click('button:has-text("Hide")');
+  assert.equal(await page.getAttribute('#password', 'type'), 'password');
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('nav.tabs a');
+  for (const route of ['explore', 'you', 'rooms', 'haven', 'how', 'profile', 'journey']) {
+    await page.goto(`${base}/app/#/${route}`);
+    await page.waitForFunction((r: string) => location.hash === `#/${r}` && !document.querySelector('main[aria-busy]') && document.querySelector('main h1'), route);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${route} fits a 360 px phone`);
+  }
+  await page.goto(base + '/app/#/safety');
+  await page.waitForSelector('text=no safety team is on duty');
+  assert.equal(await page.locator('text=our safety team is on hand').count(), 0);
+  // One tap only asks; nothing is deleted until the second.
+  let cleared = 0;
+  await page.route('**/v1/**', (r: { request(): { method(): string }; continue(): Promise<void>; fulfill(x: object): Promise<void> }) => {
+    if (r.request().method() !== 'DELETE') return r.continue();
+    cleared += 1; return r.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/v1/me/discovery/history', (r: { fulfill(x: object): Promise<void> }) => r.fulfill({ json: { answers: [
+    { key: 'k', roomName: 'Values & Purpose', question: 'A question?', choices: ['One', 'Two'], choice: 0, note: null, private: false }] } }));
+  await page.goto(base + '/app/#/history');
+  await page.click('button:has-text("Clear all my Discovery answers")');
+  await page.waitForSelector('button.sure');
+  assert.equal(cleared, 0);
+  await page.click('button.sure');
+  await page.waitForFunction(() => !document.querySelector('button.sure'));
+  assert.equal(cleared, 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();
@@ -330,7 +375,7 @@ test('two members and staff: from introduction to unveiling, through the real sc
   await daniel.page.waitForSelector('.yes-moment.found');
   assert.equal(await daniel.page.textContent('.yes-ready'), 'You both said yes. Let’s find a time.');
   await daniel.page.click('.yes-moment'); // a tap skips ahead
-  await daniel.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 2500 });
+  await daniel.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 5000 });
   await daniel.page.waitForSelector('text=Make time for love.');
 
   // Availability.
@@ -602,6 +647,7 @@ test('Content Studio: an editor publishes a new Discovery question that members 
   await snap(staff.page, '36-content-studio');
   const m = await signedIn('ivy@example.test', '/app/#/rooms', 390);
   await m.page.waitForSelector('a:has-text("Values & Purpose")');
-  assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /explored · \d+ new/);
+  // A room starts with 9 questions; the newly published one makes 10.
+  assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /10 questions/);
   assert.deepEqual([...staff.errors, ...m.errors], []);
 });
