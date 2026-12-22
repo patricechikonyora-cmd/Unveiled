@@ -1,0 +1,12 @@
+.git
+node_modules
+.pgdata
+.env
+.env.*
+tests
+docs
+apps/web/preview
+apps/mobile
+private-data
+uploads
+*.log
