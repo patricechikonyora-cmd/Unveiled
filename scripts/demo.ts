@@ -17,13 +17,14 @@ export const DEMO_PASSWORD = 'demo password 2026';
 const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 export const STAFF = [
-  ['lead@demo.evervow.test', ['admin', 'verifier', 'scheduler', 'safety', 'moderator', 'weddings']],
+  ['lead@demo.evervow.test', ['admin', 'verifier', 'scheduler', 'safety', 'moderator', 'weddings', 'content']],
   ['admin@demo.evervow.test', ['admin']],
   ['verifier@demo.evervow.test', ['verifier']],
   ['scheduler@demo.evervow.test', ['scheduler']],
   ['safety@demo.evervow.test', ['safety']],
   ['moderator@demo.evervow.test', ['moderator']],
   ['weddings@demo.evervow.test', ['weddings']],
+  ['content@demo.evervow.test', ['content']],
 ] as const;
 
 export const MEMBERS = [

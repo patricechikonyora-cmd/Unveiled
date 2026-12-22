@@ -39,6 +39,7 @@ before(async () => {
 });
 after(async () => {
   await browser?.close();
+  server?.closeAllConnections?.(); // live-update streams
   await new Promise((r) => server?.close(r));
   db?.drop();
 });
@@ -120,7 +121,7 @@ test('two members and staff: from introduction to unveiling, through the real sc
   await daniel.page.click('button:has-text("Seal and send my answer")');
   await daniel.page.fill('#q', 'Text me at 617 555 0100?');
   await daniel.page.click('button:has-text("Seal and send")');
-  await daniel.page.waitForSelector('text=Please do not share phone numbers');
+  await daniel.page.waitForSelector('text=This looks like it may include a phone number');
   await amara.page.reload();
   await amara.page.waitForSelector('text=They wrote back.');
   await snap(amara.page, '05a-envelope');
@@ -227,7 +228,7 @@ test('explore and The Haven: discovery, sharing, private journal', async () => {
   await page.click('a:has-text("Values & Purpose")');
   await page.click('button:has-text("Discover my insight")');
   await page.waitForSelector('text=Choose an answer or skip.');
-  await page.click('button.option:has-text("A peaceful home")');
+  await page.click('button.option >> nth=0'); // questions rotate daily, so take whichever comes first
   await page.click('button:has-text("Discover my insight")');
   await page.waitForSelector('text=A little more about you.');
   await snap(page, '20-insight');
@@ -262,4 +263,111 @@ test('explore and The Haven: discovery, sharing, private journal', async () => {
   await page.click('button:has-text("Delete")');
   await page.waitForSelector('main >> text=A private haven entry.', { state: 'detached' });
   assert.deepEqual(errors, []);
+});
+
+// ---- Fresh, verified members for the lifecycle and Pulse journeys ----
+async function apiCall(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}) });
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+async function freshMember(email: string, first: string, gender: 'man' | 'woman') {
+  const { token, accountId } = await apiCall('POST', '/v1/auth/register', { email, password: DEMO_PASSWORD, dateOfBirth: '1991-04-04', acceptedPolicyVersion: '2026-12' });
+  await apiCall('PUT', '/v1/me/profile', { firstName: first, dateOfBirth: '1991-04-04', gender, seekingGenders: [gender === 'man' ? 'woman' : 'man'], city: 'Portland', countryCode: 'US', intent: 'marriage' }, token);
+  await apiCall('PUT', '/v1/me/matching', { ageMin: 25, ageMax: 45, attributes: {}, nonNegotiables: {},
+    answers: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'].map((k, i) => ({ questionKey: k, dimension: ['core_values', 'future_alignment', 'emotional_communication', 'lifestyle'][i % 4], value: 4, importance: 2 })) }, token);
+  db.sql(`UPDATE accounts SET status = 'active' WHERE id = '${accountId}';`);
+  return accountId as string;
+}
+
+test('lifecycle: "Not now" closes the connection for both at once, and the other screen updates live', async () => {
+  const ivy = await freshMember('ivy@example.test', 'Ivy', 'woman');
+  const leo = await freshMember('leo@example.test', 'Leo', 'man');
+  db.sql(`SELECT create_match('${ivy}', '${leo}', '{"themes":["You share similar core values"]}');`);
+  const a = await signedIn('ivy@example.test', '/app/#/connect', 390);
+  const b = await signedIn('leo@example.test', '/app/#/connect', 390);
+  await a.page.waitForSelector('text=Someone worth knowing.');
+  await b.page.waitForSelector('text=Someone worth knowing.');
+  assert.equal(await a.page.locator('.heart.red').count(), 1, 'ruby heart during a connection');
+  await snap(a.page, '30-heart-ruby');
+  await b.page.click('button:has-text("Not now")');
+  await b.page.waitForSelector('text=Every chapter matters.');
+  // Ivy did nothing: her open screen changes by itself.
+  await a.page.waitForSelector('text=Your last connection has closed.', { timeout: 10_000 });
+  assert.equal(await a.page.locator('.heart.red').count(), 0, 'back to the purple heart');
+  assert.equal(await a.page.locator('.heart:not(.red)').count(), 1);
+  await snap(a.page, '31-heart-purple-after-close');
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  await a.page.context().close();
+  await b.page.context().close();
+});
+
+test('Pulse: moods, a private invitation, five short messages with identity protection, and a mutual proposal that begins an introduction', async () => {
+  await freshMember('mia@example.test', 'Mia', 'woman');
+  await freshMember('ned@example.test', 'Ned', 'man');
+  const a = await signedIn('mia@example.test', '/app/', 390);
+  const b = await signedIn('ned@example.test', '/app/', 390);
+  await a.page.waitForSelector('text=What’s your energy today?'); // Home opens on Pulse
+  assert.equal(await a.page.locator('.tabs a').count(), 4, 'Home, Explore, Journey, You');
+  await snap(a.page, '32-pulse');
+  for (const p of [a.page, b.page]) {
+    await p.click('button.mood:has-text("Curious")');
+    await p.click('button:has-text("Share my mood")');
+    await p.waitForSelector('text=You are open to talking');
+  }
+  await a.page.reload();
+  await a.page.waitForSelector('.pulseperson:has-text("Ned")');
+  await a.page.click('.pulseperson:has-text("Ned") a:has-text("Connect")');
+  await a.page.waitForSelector('text=Five short messages each. Up to 15 minutes.');
+  await a.page.click('button:has-text("Invite Ned")');
+  await a.page.waitForSelector('text=Invitation sent.');
+  await b.page.waitForSelector('text=Mia would like a Moment with you', { timeout: 10_000 }); // live
+  await b.page.click('button:has-text("Accept")');
+  await b.page.waitForSelector('text=Your Moment is active');
+  await a.page.waitForSelector('text=5 of 5 messages left', { timeout: 10_000 });
+  await a.page.fill('#pulseMessage', 'Find me on insta @mia.p');
+  await a.page.click('button:has-text("Send")');
+  await a.page.waitForSelector('.pulsewarn:has-text("social media handle")');
+  assert.equal(await a.page.inputValue('#pulseMessage'), 'Find me on insta @mia.p', 'kept so it can be edited');
+  await a.page.fill('#pulseMessage', 'I am 35 and dinner at 7pm sounds lovely. What is your favourite book?');
+  await a.page.click('button:has-text("Send")');
+  await a.page.waitForSelector('text=4 of 5 messages left');
+  await b.page.waitForSelector('.pulsebubble:has-text("favourite book")', { timeout: 10_000 });
+  await snap(b.page, '33-pulse-moment');
+  // Mia proposes during the conversation; Ned decides privately.
+  await a.page.click('button:has-text("Propose a match")');
+  await a.page.waitForSelector('text=Let’s see what unfolds.');
+  await b.page.waitForSelector('text=Leave a little mystery.', { timeout: 10_000 });
+  await b.page.click('button:has-text("Propose a match")');
+  await b.page.waitForSelector('text=The feeling is mutual.');
+  await a.page.waitForSelector('text=The feeling is mutual.', { timeout: 10_000 });
+  await snap(a.page, '34-pulse-mutual');
+  await a.page.click('a:has-text("Go to your connection")');
+  await a.page.waitForSelector('h1:has-text("Ned, ")');
+  assert.equal(await a.page.locator('.heart.red').count(), 1, 'now the romantic heart glows');
+  await snap(a.page, '35-pulse-introduction');
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});
+
+test('Content Studio: an editor publishes a new Discovery question that members then see', async () => {
+  const staff = await signedIn('content@demo.evervow.test', '/staff/#content', 1280);
+  await staff.page.waitForSelector('text=Reason for access');
+  await staff.page.fill('#r', 'Weekly content update');
+  await staff.page.click('button:has-text("Set")');
+  await staff.page.waitForSelector('h1:has-text("Content Studio")');
+  await staff.page.click('summary:has-text("Add new")');
+  await staff.page.selectOption('select[name="room"]', 'values');
+  await staff.page.fill('details[open] textarea[name="text"]', 'What does a meaningful weekend look like?');
+  await staff.page.fill('details[open] textarea[name="choices"]', 'Rest\nService\nAdventure');
+  await staff.page.fill('details[open] textarea[name="insight"]', 'Weekends reveal what we value.');
+  await staff.page.click('button:has-text("Save draft")');
+  await staff.page.waitForSelector('tr:has-text("meaningful weekend") .status.draft');
+  await staff.page.click('tr:has-text("meaningful weekend") button:has-text("Publish")');
+  await staff.page.waitForSelector('tr:has-text("meaningful weekend") .status.published');
+  await snap(staff.page, '36-content-studio');
+  const m = await signedIn('ivy@example.test', '/app/#/rooms', 390);
+  await m.page.waitForSelector('a:has-text("Values & Purpose")');
+  assert.match(await m.page.textContent('a:has-text("Values & Purpose")') ?? '', /of 6 explored/);
+  assert.deepEqual([...staff.errors, ...m.errors], []);
 });

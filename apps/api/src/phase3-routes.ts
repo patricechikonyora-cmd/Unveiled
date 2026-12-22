@@ -173,12 +173,11 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
       if (![...Object.keys(FEEDBACK_LABELS), 'prefer_not_to_say'].includes(category as string)) {
         throw new HttpError(422, 'validation_failed', 'Choose one of the feedback options.');
       }
-      const text = ctx.body['text'];
-      if (text !== undefined && text !== null && (typeof text !== 'string' || text.length > 600)) {
-        throw new HttpError(422, 'validation_failed', 'Keep your note under 600 characters.');
-      }
+      const raw = ctx.body['text'];
+      // Feedback is optional and moderated; a note is screened for identity details like any pre-unveiling text.
+      const text = raw === undefined || raw === null || raw === '' ? null : await h.screenText(actor, 'feedback_note', raw, 600);
       const [row] = await q<{ give_feedback: string }>(`SELECT give_feedback($1, $2, $3, $4)`,
-        [latest.match_id, actor.accountId, category as string, (text as string | undefined) ?? null]);
+        [latest.match_id, actor.accountId, category as string, text]);
       send(ctx.res, 201, { status: row!.give_feedback });
     },
 
@@ -265,7 +264,7 @@ export function phase3Routes(h: RouteHelpers): Record<string, Handler> {
     'GET /v1/staff/safety/alerts': async (ctx) => {
       await requireStaff(ctx, 'safety:read_reports', { type: 'safety_queue' });
       const rows = await q(
-        `SELECT s.id, s.kind, s.priority, s.status, s.notes, s.created_at AS "createdAt", s.match_id AS "matchId",
+        `SELECT s.id, s.kind, s.priority, s.status, s.notes, s.created_at AS "createdAt", s.match_id AS "matchId", s.pulse_moment_id AS "pulseMomentId",
                 p.first_name AS "memberFirstName",
                 (SELECT json_build_object('name', t.name, 'phone', t.phone, 'email', t.email) FROM trusted_contacts t WHERE t.account_id = s.account_id) AS "trustedContact",
                 (SELECT json_build_object('venue', d.venue_name, 'address', d.venue_address, 'startsAt', d.starts_at, 'endsAt', d.ends_at)

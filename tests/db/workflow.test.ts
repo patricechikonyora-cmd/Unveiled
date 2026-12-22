@@ -159,3 +159,19 @@ test('date preferences: activity, accessibility and dietary needs are stored wit
   assert.equal(db.sql(`SELECT preferred_activity || '|' || accessibility_needs || '|' || dietary_needs FROM date_availability WHERE match_id = '${p.m}';`),
     'museum|Step-free access please|Vegetarian');
 });
+
+test('lifecycle: the first "no" closes the connection at once for both, at every decision stage', () => {
+  for (const atStage of ['offered', 'first_date_decision']) {
+    const { a, b, m } = atStage === 'offered' ? pair() : toLetters();
+    if (atStage === 'first_date_decision') exchangeLetters(db, m, a, b);
+    assert.equal(stage(m), atStage);
+    const before = db.sql(`SELECT coalesce((SELECT version FROM account_versions WHERE account_id = '${b}'), 0);`);
+    assert.equal(decide(m, a, 'no'), 'closed', 'no waiting for the other member');
+    assert.equal(db.sql(`SELECT count(*) FROM match_participants WHERE match_id = '${m}' AND is_active;`), '0', 'both slots released');
+    assert.ok(Number(db.sql(`SELECT version FROM account_versions WHERE account_id = '${b}';`)) > Number(before), 'the other member is told live');
+    // A stale "yes" from the other member can never reopen it.
+    assert.match(db.sqlError(`SELECT decide('${m}', '${b}', 'yes');`), /this match has ended/);
+    assert.equal(stage(m), 'closed');
+    assert.equal(db.sql(`SELECT count(*) FROM feedback WHERE match_id = '${m}';`), '0', 'no feedback required to close');
+  }
+});

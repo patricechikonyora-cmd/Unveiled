@@ -1,21 +1,35 @@
-// Love-letter content screening (blueprint §2.3 proposed): no contact details, links, handles,
-// or money requests. This is a first automated pass; flagged content will also go to human moderation (Phase 3).
+// Content screening for pre-unveiling text (love letters, Pulse, notes, feedback).
+// Identity details are handled by identity.ts; money requests are refused everywhere, even after unveiling.
 
 import type { Result } from '../../domain/src/index.ts';
+import { findIdentityDetails, identityMessage, type IdentityFinding } from './identity.ts';
 
-const RULES: readonly { re: RegExp; message: string }[] = [
-  { re: /[^\s@]+@[^\s@]+\.[a-z]{2,}/i, message: 'Please do not share email addresses in love letters.' },
-  { re: /(?:\+?\d[\s().-]*){7,}/, message: 'Please do not share phone numbers in love letters.' },
-  { re: /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|net|org|io|me|co|app|ly)\b/i, message: 'Links are not allowed in love letters.' },
-  { re: /(?:^|\s)@[a-z0-9_.]{2,}/i, message: 'Please do not share social media handles in love letters.' },
-  { re: /\b(?:instagram|snapchat|whatsapp|telegram|facebook|tiktok|insta|snap|ig)\b/i, message: 'Please keep the conversation on Unveiled until you are unveiled.' },
-  { re: /\b(?:send|wire|lend|transfer)\b[^.?!]{0,40}\b(?:money|cash|funds|\$|bitcoin|crypto|gift ?cards?)\b|\b(?:cash ?app|venmo|zelle|paypal|western union|bitcoin|crypto)\b/i, message: 'Requests involving money are not allowed. If someone asks you for money, please report it.' },
-];
+export const MONEY_MESSAGE = 'Requests involving money are not allowed. If someone asks you for money, please report it.';
+const MONEY_RE = /\b(?:send|wire|lend|loan|transfer)\b[^.?!]{0,40}\b(?:money|cash|funds|\$|bitcoin|crypto|gift ?cards?)\b|\b(?:cash ?app|venmo|zelle|paypal|western union|moneygram|bitcoin|crypto(?:currency)?|gift ?cards?)\b/i;
 
-export function screenLetter(raw: unknown, maxLength: number): Result<string> {
-  if (typeof raw !== 'string' || !raw.trim()) return { ok: false, errors: ['Please write something first.'] };
+export function hasMoneyRequest(text: string): boolean {
+  return MONEY_RE.test(text.normalize('NFKC'));
+}
+
+export interface ScreenResult {
+  readonly ok: boolean;
+  readonly value?: string;
+  readonly errors: readonly string[];
+  readonly identity: readonly IdentityFinding[];
+}
+
+/** Screens pre-unveiling text. `recent` is the sender's own recent text in the same conversation. */
+export function screenPreUnveiling(raw: unknown, maxLength: number, recent: readonly string[] = []): ScreenResult {
+  if (typeof raw !== 'string' || !raw.trim()) return { ok: false, errors: ['Please write something first.'], identity: [] };
   const text = raw.trim();
-  if ([...text].length > maxLength) return { ok: false, errors: [`Please keep it under ${maxLength} characters.`] };
-  const errors = RULES.filter((r) => r.re.test(text)).map((r) => r.message);
-  return errors.length ? { ok: false, errors } : { ok: true, value: text };
+  if ([...text].length > maxLength) return { ok: false, errors: [`Please keep it under ${maxLength} characters.`], identity: [] };
+  const identity = findIdentityDetails(text, recent);
+  const errors = [...(identity.length ? [identityMessage(identity)] : []), ...(hasMoneyRequest(text) ? [MONEY_MESSAGE] : [])];
+  return errors.length ? { ok: false, errors, identity } : { ok: true, value: text, errors: [], identity };
+}
+
+/** Backwards-compatible wrapper used by existing routes. */
+export function screenLetter(raw: unknown, maxLength: number, recent: readonly string[] = []): Result<string> {
+  const r = screenPreUnveiling(raw, maxLength, recent);
+  return r.ok ? { ok: true, value: r.value! } : { ok: false, errors: [...r.errors] };
 }

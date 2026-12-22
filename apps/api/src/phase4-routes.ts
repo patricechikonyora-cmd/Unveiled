@@ -1,7 +1,6 @@
 // Phase 4 routes: past connections and Second Chance, relationship mode, conversation prompts, milestones,
 // success-story consent, EverVow Weddings referrals, and the matching cooling-off.
 
-import { screenLetter } from '../../../packages/validation/src/index.ts';
 import type { RouteHelpers, Handler } from './route-types.ts';
 import { HttpError } from './route-types.ts';
 
@@ -78,9 +77,7 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
       const actor = await requireActor(ctx);
       let note: string | null = null;
       if (ctx.body['note'] !== undefined && ctx.body['note'] !== null && ctx.body['note'] !== '') {
-        const screened = screenLetter(ctx.body['note'], 300);
-        if (!screened.ok) throw new HttpError(422, 'note_rejected', screened.errors[0]!, screened.errors);
-        note = screened.value;
+        note = await h.screenText(actor, 'second_chance_note', ctx.body['note'], 300);
       }
       const [row] = await q<{ request_second_chance: string }>(`SELECT request_second_chance($1, $2, $3)`, [id, actor.accountId, note]);
       const outcome = row!.request_second_chance;

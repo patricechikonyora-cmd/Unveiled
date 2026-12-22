@@ -2,6 +2,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Actor } from '../../../packages/domain/src/index.ts';
 import type { Permission } from '../../../packages/auth/src/index.ts';
+import type { Candidate } from '../../../packages/matching/src/index.ts';
+import type { Db } from './db.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -40,4 +42,8 @@ export interface RouteHelpers {
   requireStaff(ctx: Ctx, permission: Permission, subject: { type: string; id?: string }): Promise<Actor>;
   send(res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>): void;
   now(): Date;
+  /** Screens pre-unveiling text; throws 422 (identity_protected or letter_rejected) and records interceptions. */
+  screenText(actor: Actor, context: string, raw: unknown, max: number, recent?: readonly string[]): Promise<string>;
+  loadCandidates(ids: readonly string[]): Promise<Candidate[]>;
+  db: Db;
 }

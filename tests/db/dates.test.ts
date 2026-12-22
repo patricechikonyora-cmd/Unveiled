@@ -148,8 +148,8 @@ test('feedback: only the member who declined can leave it; a category alone is d
 });
 
 test('feedback: free text waits for review; moderators can approve, reject or route to safety', () => {
-  const { a, b, m, staff } = toPostDate();
-  decide(m, a, 'no'); decide(m, b, 'yes');
+  const { a, m, staff } = toPostDate();
+  decide(m, a, 'no'); // one "no" closes it immediately; b's later answer would be refused
   assert.equal(s(`SELECT give_feedback('${m}', '${a}', 'no_connection', 'He made me uncomfortable when he...');`), 'category_delivered_text_in_review');
   const id = s(`SELECT id FROM feedback WHERE match_id = '${m}';`);
   s(`SELECT moderate_feedback('${id}', '${staff}', 'routed_to_safety');`);
