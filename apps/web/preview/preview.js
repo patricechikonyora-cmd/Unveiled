@@ -2,7 +2,12 @@
 // Runs the real member app (app.js, styles.css) against a simulated back end in this browser tab.
 // "Daniel" is a simulated match who replies after short pauses. Nothing is saved or sent anywhere.
 
+import { ROOMS, POLLS } from './discovery-data.js';
+
 const DAY = 86_400_000;
+const QUESTIONS = new Map(ROOMS.flatMap((r) => r.questions.map((q) => [q.key, { ...q, room: r.name }])));
+const DANIEL_SHARED = [['values.quality', 0], ['affection.appreciated', 1], ['future.imagine', 0]];
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const later = (ms) => new Date(Date.now() + ms).toISOString();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rerender = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -34,6 +39,12 @@ function fresh() {
     notifications: [],
     milestones: [],
     matchTimer: null,
+    paused: false,
+    discovery: [],            // { questionKey, choice, shared }
+    shareWithMatch: false,
+    writings: [],
+    haven: [],
+    poll: null,
   };
 }
 let S = fresh();
@@ -45,7 +56,7 @@ function notify(kind) {
 function newMatch(stage = 'offered') {
   S.match = { stage, letters: [], own: null, partner: null, partnerAsked: 0,
     date: { availabilityShared: false, plan: null, yourResponse: null, youConfirmedTheirs: false, theyConfirmedYours: false },
-    weddings: false, story: false };
+    weddings: false, story: false, messages: [] };
   notify('match_offered');
 }
 
@@ -138,13 +149,45 @@ async function handle(method, path, body) {
     case 'PUT /v1/me/profile': S.profile = { ...body }; return ok({ saved: true });
     case 'PUT /v1/me/matching': return ok({ saved: true });
     case 'GET /v1/me/feedback': return ok({ feedback: [] });
-    case 'POST /v1/me/matching/resume': return ok({ resumed: true });
+    case 'POST /v1/me/matching/resume': S.paused = false; return ok({ resumed: true });
     case 'PUT /v1/me/trusted-contact': return ok({ saved: true });
     case 'POST /v1/me/report': return ok({ received: true }, 201);
     case 'POST /v1/me/feedback': return ok({ status: 'delivered' }, 201);
 
+    case 'GET /v1/me/matching/status': return ok({ paused: S.paused, pausedByYou: S.paused, coolingOffUntil: null });
+    case 'POST /v1/me/matching/pause': S.paused = true; clearTimeout(S.matchTimer); S.matchTimer = null; return ok({ paused: true });
+    case 'GET /v1/me/discovery': return ok({ rooms: ROOMS, answers: S.discovery, shareWithMatch: S.shareWithMatch });
+    case 'PUT /v1/me/discovery/sharing':
+      S.shareWithMatch = body.shareWithMatch === true;
+      S.discovery.forEach((a) => { a.shared = (body.shared ?? []).includes(a.questionKey); });
+      return ok({ saved: true });
+    case 'GET /v1/me/match/discovery':
+      if (!m || m.stage === 'offered') return ok({ available: false, shared: [] });
+      return ok({ available: true, shared: DANIEL_SHARED.map(([k, c]) => { const q = QUESTIONS.get(k); return { room: q.room, question: q.text, answer: q.choices[c] }; }) });
+    case 'GET /v1/me/writings': return ok({ writings: S.writings });
+    case 'POST /v1/me/writings':
+      if (!String(body.body ?? '').trim()) return fail(422, 'Please write your words.');
+      S.writings.unshift({ id: uid(), kind: body.kind, prompt: body.prompt ?? null, body: body.body.trim(), createdAt: new Date().toISOString() });
+      return ok({ id: S.writings[0].id }, 201);
+    case 'GET /v1/me/haven/entries': return ok({ entries: S.haven });
+    case 'POST /v1/me/haven/entries':
+      if (!String(body.body ?? '').trim()) return fail(422, 'Please write your words.');
+      S.haven.unshift({ id: uid(), kind: body.kind, prompt: body.prompt ?? null, body: body.body.trim(), createdAt: new Date().toISOString() });
+      return ok({ id: S.haven[0].id }, 201);
+    case 'DELETE /v1/me/haven/entries': S.haven = []; return ok({ deleted: true });
+    case 'GET /v1/me/polls/what_matters_most':
+      return ok({ ...POLLS.what_matters_most, yourChoice: S.poll, results: null });
+    case 'PUT /v1/me/polls/what_matters_most': S.poll = body.choice; return ok({ saved: true });
+    case 'GET /v1/me/match/messages': return ok({ messages: m?.messages ?? [] });
+    case 'POST /v1/me/match/messages': {
+      if (!m || !['unveiled', 'relationship'].includes(m.stage)) return fail(409, 'Messages open after you are both unveiled.');
+      m.messages.push({ id: uid(), from: 'you', body: body.body.trim(), sentAt: new Date().toISOString() });
+      partner(2200, () => { m.messages.push({ id: uid(), from: 'them', body: 'I was hoping you would write. I would love to see you again — maybe a walk by the water this weekend?', sentAt: new Date().toISOString() }); notify('new_message'); });
+      return ok({ id: 'sent' }, 201);
+    }
+
     case 'GET /v1/me/match':
-      if (!m) { scheduleIntroduction(); return ok({ match: null }); }
+      if (!m) { if (!S.paused) scheduleIntroduction(); return ok({ match: null }); }
       return ok({ match: matchView() });
 
     case 'POST /v1/me/match/decision': {
@@ -267,6 +310,17 @@ async function handle(method, path, body) {
     setTimeout(() => { if (!S.match) { newMatch('love_letters'); rerender(); } }, 3500);
     return ok({ outcome: 'sent', message: 'Your request has been sent. (Preview: Daniel will say yes in a moment.)' }, 201);
   }
+  if (method === 'PUT' && (r = path.match(/^\/v1\/me\/discovery\/answers\/([a-z_.]+)$/))) {
+    const q = QUESTIONS.get(r[1]);
+    if (!q) return fail(404, 'That question does not exist.');
+    if (!(body.choice >= 0 && body.choice < q.choices.length)) return fail(422, 'Choose one of the answers.');
+    const a = S.discovery.find((x) => x.questionKey === r[1]);
+    if (a) { a.shared = a.shared && a.choice === body.choice; a.choice = body.choice; } else S.discovery.push({ questionKey: r[1], choice: body.choice, shared: false });
+    return ok({ saved: true, insight: q.insight });
+  }
+  if (method === 'DELETE' && (r = path.match(/^\/v1\/me\/discovery\/answers\/([a-z_.]+)$/))) { S.discovery = S.discovery.filter((x) => x.questionKey !== r[1]); return ok({ deleted: true }); }
+  if (method === 'DELETE' && (r = path.match(/^\/v1\/me\/writings\/(.+)$/))) { S.writings = S.writings.filter((x) => x.id !== r[1]); return ok({ deleted: true }); }
+  if (method === 'DELETE' && (r = path.match(/^\/v1\/me\/haven\/entries\/(.+)$/))) { S.haven = S.haven.filter((x) => x.id !== r[1]); return ok({ deleted: true }); }
   return fail(404, 'Not available in the preview.');
 }
 
@@ -295,7 +349,7 @@ function jump(to) {
   clearTimeout(S.matchTimer); S.matchTimer = null;
   S.signedIn = true;
   if (!S.profile) S.profile = fresh().profile;
-  if (to === 'waiting') { S.match = null; S.matchTimer = setTimeout(() => {}, 1e9); location.hash = '#/'; rerender(); return; }
+  if (to === 'waiting') { S.match = null; S.matchTimer = setTimeout(() => {}, 1e9); location.hash = '#/connect'; rerender(); return; }
   newMatch('offered');
   const m = S.match;
   const order = ['offered', 'love_letters', 'first_date_decision', 'date_scheduling', 'date_scheduled', 'post_date_decision', 'unveiled', 'relationship'];
@@ -314,7 +368,7 @@ function jump(to) {
     m.date.yourResponse = 'confirm';
   }
   enterStage(to);
-  location.hash = '#/';
+  location.hash = '#/connect';
   rerender();
 }
 

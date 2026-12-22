@@ -140,7 +140,7 @@ export function phase4Routes(h: RouteHelpers): Record<string, Handler> {
       await q(`UPDATE accounts SET matching_paused_until = NULL,
                       status = CASE WHEN status = 'paused' THEN 'active'::account_status ELSE status END,
                       matching_eligible_since = now()
-                WHERE id = $1 AND status IN ('active', 'paused') RETURNING id`, [actor.accountId]);
+                WHERE id = $1 AND status IN ('active', 'paused', 'pending_verification') RETURNING id`, [actor.accountId]);
       send(ctx.res, 200, { resumed: true });
     },
 
