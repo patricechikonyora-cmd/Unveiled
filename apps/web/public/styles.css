@@ -420,3 +420,7 @@ body.welcome-mode main.enter > * { animation: none; } /* the approved screen doe
   font: 700 10px/1 var(--sans); letter-spacing: .04em; color: #4a2a00; background: #ffd98a; border-radius: 999px; padding: 4px 9px;
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%); }
 body.welcome-mode .stagingflag { top: auto; bottom: calc(var(--safe-bottom) + 6px); }
+
+.offline { text-align: center; padding-top: 18vh; }
+.steps { padding-left: 1.3em; line-height: 1.55; }
+.steps li { margin: 6px 0; }
