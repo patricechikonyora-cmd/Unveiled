@@ -1,6 +1,7 @@
 // Unveiled member app — dependency-free. All rules are enforced by the API; this only presents them.
 // DOM is built with createElement/textContent (never innerHTML with data), so member text cannot inject markup.
 // Visual reference: the approved handoff design (docs/design/handoff/unveiled.html).
+import { createScene, foundAt, meetAfter } from './yes-moment.js';
 
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
@@ -561,7 +562,81 @@ const declineButton = (label) => [
   h('p', { class: 'muted center' }, 'Choosing this closes the connection for you both. No reason needed.'),
 ];
 
-function decisionBlock(m, { title, sub, yes, no }) {
+// A short moment after saying yes to meeting. The search on screen lasts as long as the answer really takes to
+// save, and the ending follows the server's reply: both said yes, or yours is in and theirs is still to come.
+// A tap skips ahead once the answer is saved.
+const YES_PHRASES = [
+  'Your future could be one dinner away.',
+  'Every love story starts with a yes.',
+  'Something beautiful is beginning.',
+  'Hearts first. Faces later.',
+  'The best conversation of your life might be next.',
+  'One table. Two hearts. Endless possibility.',
+  'Brave hearts write the sweetest stories.',
+  'Love is closer than you think.',
+  'You just said yes to possibility.',
+  'Tonight’s maybe could be tomorrow’s always.',
+];
+const WAITING_PHRASES = [
+  'Every love story starts with a yes.',
+  'Brave hearts write the sweetest stories.',
+  'You just said yes to possibility.',
+  'Hearts first. Faces later.',
+];
+let lastYesPhrase = '';
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function yesMoment(save, next = render) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canvas = h('canvas', { 'aria-hidden': 'true' });
+  const phrase = h('p', { class: 'yes-phrase' });
+  const status = h('p', { class: 'yes-ready' });
+  const overlay = h('div', { class: `yes-moment${calm ? ' calm' : ''}` }, canvas,
+    h('p', { class: 'yes-search' }, 'Saving your answer'), h('div', { class: 'yes-words', role: 'status' }, phrase, status));
+  document.body.append(overlay);
+  const theme = document.querySelector('meta[name="theme-color"]');
+  theme?.setAttribute('content', '#2d0a3c');
+  const scene = createScene(canvas);
+  const start = performance.now();
+  const now = () => (performance.now() - start) / 1000;
+  let found = Infinity, both = false, frame = 0;
+  const paint = () => { if (calm) scene.draw(found === Infinity ? 0.6 : 100, found === Infinity ? Infinity : 97.6, both); else scene.draw(now(), found, both); };
+  // If a phone cannot keep up, draw fewer pixels rather than fewer frames.
+  let last = 0, slow = 0, sharp = 2;
+  const tick = (at = 0) => {
+    if (last && at - last > 26) slow += 1;
+    last = at;
+    if (slow >= 5 && sharp > 1) { sharp = sharp > 1.5 ? 1.5 : 1; slow = 0; scene.resize(sharp); }
+    paint(); frame = requestAnimationFrame(tick);
+  };
+  const resized = () => { scene.resize(); paint(); };
+  addEventListener('resize', resized);
+  if (calm) paint(); else tick();
+  try {
+    const saved = await save();
+    both = saved?.stage === 'date_scheduling';
+    const pool = (both ? YES_PHRASES : WAITING_PHRASES).filter((x) => x !== lastYesPhrase);
+    lastYesPhrase = pool[Math.floor(Math.random() * pool.length)];
+    const skip = new Promise((r) => overlay.addEventListener('pointerdown', r, { once: true }));
+    found = calm ? 0 : foundAt(now());
+    await Promise.race([skip, pause((found - now()) * 1000)]);
+    overlay.style.setProperty('--words-in', `${meetAfter(both) + 0.2}s`);
+    overlay.classList.add('found');
+    phrase.textContent = lastYesPhrase;
+    status.textContent = both ? 'You both said yes. Let’s find a time.' : 'Your yes is saved. Now it’s their turn.';
+    if (calm) paint();
+    await Promise.race([skip, pause(calm ? 2200 : (meetAfter(both) + 2.3) * 1000)]);
+    await next(); // draw the next screen behind the moment, so the fade reveals it directly
+    overlay.classList.add('leaving');
+    await pause(calm ? 0 : 450);
+  } finally {
+    cancelAnimationFrame(frame);
+    removeEventListener('resize', resized);
+    overlay.remove();
+    theme?.setAttribute('content', '#fdfaff');
+  }
+}
+
+function decisionBlock(m, { title, sub, yes, no, celebrate = false }) {
   const d = m.decision;
   if (d?.own) {
     return [bigHeart(), h('h1', { class: 'center' }, 'One beautiful possibility.'),
@@ -569,7 +644,9 @@ function decisionBlock(m, { title, sub, yes, no }) {
   }
   return [bigHeart(), h('h1', { class: 'center' }, title), h('p', { class: 'center' }, sub),
     d?.otherInterested ? card(h('b', {}, '♥ Your match would like to meet you.'), h('p', {}, 'No pressure — only what feels right for you.')) : null,
-    h('button', { class: 'primary rose', onclick: act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
+    h('button', { class: 'primary rose', onclick: celebrate
+      ? act(() => yesMoment(() => api('POST', '/v1/me/match/decision', { decision: 'yes' })), { then: async () => {} })
+      : act(() => api('POST', '/v1/me/match/decision', { decision: 'yes' }), { message: 'Saved.' }) }, yes),
     declineButton(no),
     respondBy(m)];
 }
@@ -640,7 +717,7 @@ const STAGE_PAGES = {
   },
 
   async first_date_decision(m) {
-    return decisionBlock(m, { title: 'Shall we meet?', sub: 'Would you like to meet in person? Decide freely.', yes: 'Yes, I would love to', no: 'Not this time' });
+    return decisionBlock(m, { title: 'Shall we meet?', sub: 'Would you like to meet in person? Decide freely.', yes: 'Yes, I would love to', no: 'Not this time', celebrate: true });
   },
 
   async date_scheduling(m) {

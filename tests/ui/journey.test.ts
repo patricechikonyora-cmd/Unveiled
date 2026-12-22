@@ -316,10 +316,22 @@ test('two members and staff: from introduction to unveiling, through the real sc
   }
   await snap(amara.page, '06-decide-to-meet');
   await amara.page.click('button:has-text("Yes, I would love to")');
+  // The moment follows the server's reply: Daniel hasn't answered, so it must not suggest that he has.
+  await amara.page.waitForSelector('.yes-moment.found');
+  assert.equal(await amara.page.textContent('.yes-ready'), 'Your yes is saved. Now it’s their turn.');
+  assert.ok((await amara.page.textContent('.yes-phrase'))!.length > 10);
+  await amara.page.waitForTimeout(1500);
+  await snap(amara.page, '06b-yes-waiting');
+  await amara.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 8000 });
   await amara.page.waitForSelector('text=Your match is making their own choice');
   await daniel.page.reload();
   await daniel.page.waitForSelector('text=Your match would like to meet you');
   await daniel.page.click('button:has-text("Yes, I would love to")');
+  await daniel.page.waitForSelector('.yes-moment.found');
+  assert.equal(await daniel.page.textContent('.yes-ready'), 'You both said yes. Let’s find a time.');
+  await daniel.page.click('.yes-moment'); // a tap skips ahead
+  await daniel.page.waitForSelector('.yes-moment', { state: 'detached', timeout: 2500 });
+  await daniel.page.waitForSelector('text=Make time for love.');
 
   // Availability.
   const day = new Date(Date.now() + 3 * 86_400_000);

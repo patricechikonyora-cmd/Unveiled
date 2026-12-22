@@ -1,8 +1,8 @@
 // Unveiled service worker: makes the app installable and quick to open, and shows a friendly offline screen.
 // It only ever stores the app's own public files. Nothing from /v1/ (member data) is ever stored here.
-const CACHE = 'unveiled-shell-v1';
+const CACHE = 'unveiled-shell-v2';
 const SHELL = [
-  './', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'icon.svg',
+  './', 'index.html', 'app.js', 'yes-moment.js', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'assets/welcome-couple.webp', 'assets/fonts/crimson-text-600.woff', 'assets/fonts/crimson-text-600-italic.woff', 'assets/fonts/dm-sans-variable.woff',
 ];

@@ -424,3 +424,23 @@ body.welcome-mode .stagingflag { top: auto; bottom: calc(var(--safe-bottom) + 6p
 .offline { text-align: center; padding-top: 18vh; }
 .steps { padding-left: 1.3em; line-height: 1.55; }
 .steps li { margin: 6px 0; }
+
+/* ---------- "Yes, I would love to" moment (the picture is drawn by yes-moment.js) ---------- */
+.yes-moment { position: fixed; inset: 0; z-index: 1000; overflow: hidden; text-align: center; background: #2d0a3c; animation: yesIn .5s ease-out both; }
+.yes-moment.leaving { animation: yesOut .45s ease-in-out both; }
+.yes-moment canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.yes-moment p { margin: 0; }
+.yes-search, .yes-ready { font: 400 15px/1.4 'DM Sans', var(--sans); color: rgb(240 222 252 / 78%); }
+.yes-search { position: absolute; left: 24px; right: 24px; top: 62%; animation: yesIn .5s .35s ease-out both; transition: opacity .3s; }
+.yes-moment.found .yes-search { animation: none; opacity: 0; }
+.yes-words { position: absolute; left: 28px; right: 28px; top: 60%; display: grid; justify-items: center; gap: 18px; }
+.yes-phrase { max-width: 15em; color: #fff; font: 600 clamp(31px, 8.4vw, 44px)/1.14 'Crimson Text', var(--serif); letter-spacing: -.015em; text-wrap: balance;
+  }
+.yes-words p { opacity: 0; }
+.yes-moment.found .yes-words p { animation: yesWords .7s var(--words-in, 1s) cubic-bezier(.2, .7, .2, 1) both; }
+.yes-moment.found .yes-ready { animation-delay: calc(var(--words-in, 1s) + .15s); }
+@keyframes yesIn { from { opacity: 0; } }
+@keyframes yesOut { to { opacity: 0; } }
+@keyframes yesWords { from { opacity: 0; filter: blur(8px); transform: translateY(12px); } to { opacity: 1; filter: none; transform: none; } }
+.yes-moment.calm, .yes-moment.calm * { animation: none !important; }
+.yes-moment.calm.found .yes-words p { opacity: 1; }

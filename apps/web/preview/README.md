@@ -15,3 +15,5 @@ server). Adaptive AI questions are not simulated; the preview says so when they 
 The preview replaces `EventSource` with a stand-in so live updates behave as they do against the real server.
 Pulse members in the preview (Tari, Jay, Noni, Tino, Sam, Kae) are fictional samples.
 Demo data only; nothing is saved or sent.
+
+`yes-moment.js` (imported by `app.js`) is also copied from `../public/`.
