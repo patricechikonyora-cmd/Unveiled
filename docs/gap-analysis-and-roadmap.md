@@ -36,7 +36,7 @@ Legend: **Done** = working and tested · **Partial** = foundations built, more n
 | 14 | Relationship mode and Ever After | Partial | Mutual mode, prompts, milestones with partner confirmation, EverVow Weddings consent and referral. Missing: anniversary reminders, private photos, shared memories, wedding website/invitations/RSVP. |
 | 15 | Admin portal | Partial | Verification, scheduling, safety, feedback moderation, weddings, stories, jobs, audit logging, least privilege. Missing: member management, match monitoring, matching configuration UI, Second Chance management, Waiting Room content, analytics, staff-role management UI. |
 | 16 | Visual design | Partial | Purple identity, animated gradients, envelope-style letters, reduced motion, mobile-first. More gesture interactions come with the Waiting Room. |
-| 17 | App Store / Google Play readiness | Not started | Policy review must be done against the live policies before submission; not assumed. |
+| 17 | App Store / Google Play readiness | Checklist saved: `store-launch-checklist.md` | Policy review must be done against the live policies before submission; not assumed. |
 | 18 | Security and data architecture | Partial | 8 migrations; server-side authorization; state machine enforced in DB; scrypt; hashed sessions; rate limiting; CSP; audit log. Missing: tables for journals, Waiting Room activities, polls (Phase 6); encryption at rest is a hosting decision. |
 | 19 | Success metrics | Not started | Events exist in `audit_events`; metrics views and dashboard to build. |
 | 20 | Implementation approach | Followed | Vertical slices, tests per phase, honest status reports. |
