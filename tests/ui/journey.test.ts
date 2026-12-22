@@ -50,7 +50,8 @@ async function signedIn(email: string, path = '/app/', width = 430) {
   const errors: string[] = [];
   page.on('pageerror', (e: Error) => errors.push(e.message));
   page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); }); // handled 4xx responses are expected
-  await page.goto(base + path);
+  // The signed-out root is the welcome screen; deep links ask to sign in and return there.
+  await page.goto(base + (path === '/app/' ? '/app/#/signin' : path));
   await page.fill('input[name="email"]', email);
   await page.fill('input[name="password"]', DEMO_PASSWORD);
   await page.click('button[type="submit"]');
@@ -59,12 +60,83 @@ async function signedIn(email: string, path = '/app/', width = 430) {
 
 const snap = (page: { screenshot(o: object): Promise<unknown> }, name: string) => page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
 
+test('welcome: approved design at 360, 390 and 430 wide; both buttons, keyboard, local assets only, returning members resume', async () => {
+  for (const [w, h] of [[360, 780], [390, 844], [430, 932]] as const) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const offsite: string[] = [];
+    // Everything must load from this server: block and record any request elsewhere.
+    await page.route('**/*', (route: { request(): { url(): string }; abort(): Promise<void>; continue(): Promise<void> }) => {
+      const url = route.request().url();
+      if (url.startsWith(base)) return route.continue();
+      offsite.push(url); return route.abort();
+    });
+    await page.goto(base + '/app/');
+    await page.waitForSelector('.w-primary');
+    await page.evaluate(() => document.fonts.ready);
+    assert.deepEqual(offsite, [], 'no external requests');
+    const state = await page.evaluate(() => ({
+      img: (document.querySelector('.welcome-photo') as HTMLImageElement).naturalWidth,
+      serif: document.fonts.check('600 40px "Crimson Text"') && document.fonts.check('italic 600 40px "Crimson Text"'),
+      sans: document.fonts.check('400 20px "DM Sans"'),
+      h1: document.querySelector('h1')!.textContent,
+      text: ['.welcome-mark', '.w-connect', '.w-intent', '.w-sub', '.w-primary', '.w-secondary', '.w-foot'].map((q) => (document.querySelector(q) as HTMLElement).innerText.replace(/\s+/g, ' ').trim()),
+      appbar: getComputedStyle(document.querySelector('.appbar')!).display,
+      overflowX: document.documentElement.scrollWidth > innerWidth,
+      buttons: [...document.querySelectorAll('.w-primary, .w-secondary')].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.bottom, r.height]; }),
+    }));
+    assert.equal(state.img, 941, 'the photograph is served locally');
+    assert.ok(state.serif && state.sans, 'bundled fonts are used');
+    assert.equal(state.h1, 'Connect. Intentionally.');
+    assert.deepEqual(state.text, ['unveiled.', 'Connect.', 'Intentionally.', 'Meet beyond appearances. Discover what brings you closer.',
+      'Start connecting →', 'I already have an account', 'No swiping. No public profiles. · 18+']);
+    assert.equal(state.appbar, 'none');
+    assert.equal(state.overflowX, false);
+    for (const [l, r, b, ht] of state.buttons) { assert.ok(l >= 16 && r <= w - 16 && b <= h && ht >= 44, `button fits at ${w}px`); }
+    await page.screenshot({ path: join(shots, `00-welcome-${w}x${h}.png`) });
+    await ctx.close();
+  }
+
+  // Keyboard: Tab reaches the primary then the secondary button, with a visible focus ring; Enter opens sign-up.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/app/');
+  await page.waitForSelector('.w-primary');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Start connecting→');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle), 'none');
+  assert.equal(await page.getAttribute('.w-primary', 'aria-label') ?? (await page.$eval('.w-primary span', (e: Element) => e.getAttribute('aria-hidden'))), 'true');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'I already have an account');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('text=Begin with intention.');
+  assert.equal(await page.inputValue('#email'), '');
+  // Back to the welcome screen, then the secondary button opens sign-in.
+  await page.goBack();
+  await page.waitForSelector('.w-secondary');
+  await page.click('.w-secondary');
+  await page.waitForSelector('text=Welcome back.');
+  // A returning member signs in and resumes their own account, not the welcome screen or onboarding.
+  await page.fill('input[name="email"]', 'amara@demo.test');
+  await page.fill('input[name="password"]', DEMO_PASSWORD);
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('nav.tabs a');
+  assert.equal(await page.locator('.welcome').count(), 0);
+  await page.goto(base + '/app/');
+  await page.waitForSelector('nav.tabs a');
+  assert.equal(await page.locator('.welcome').count(), 0, 'signed-in members never see the welcome screen');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('welcome-mode')), false);
+  await ctx.close();
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(base + '/app/');
   await snap(page, '01-welcome');
-  await page.click('text=New here? Create an account');
+  await page.click('a:has-text("Start connecting")');
+  await page.waitForSelector('text=Begin with intention.');
   await page.fill('#email', 'nia@example.test');
   await page.fill('#password', 'a long enough password');
   await page.fill('#dob', '1995-03-08');

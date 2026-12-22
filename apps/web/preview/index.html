@@ -4,27 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Unveiled — live preview</title>
-  <meta name="claude:search" content="A live, clickable preview of the Unveiled member app with a simulated match and fictional Pulse members. Home, Connect, Pulse, Explore, Journey and You; Discovery Rooms, The Haven, love letters, a blind date and the unveiling. The heart is still purple with no connection and glows ruby red during one; any Not now closes it for both. Also called a dating app prototype.">
-  <meta name="description" content="Intentional introductions, one at a time.">
-  <meta name="theme-color" content="#fdfaff">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Unveiled">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="claude:search" content="A live, clickable preview of the Unveiled member app shown on a phone: welcome screen, Home, Connect, Pulse, Explore, Journey and You; Discovery Rooms, My Portrait, The Haven, love letters, a blind date and the unveiling. Fictional members only. Also called a dating app prototype or phone mockup.">
+  <meta name="theme-color" content="#1c1222">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="preview.js"></script>
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="device.css">
+  <script type="module" src="device.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="appbar">
-    <a class="logo" href="#/" aria-label="Unveiled, home">unveiled.</a>
-    <div id="top-actions"></div>
-  </header>
-  <main id="main" tabindex="-1"></main>
-  <nav id="nav" class="tabs" aria-label="Main"></nav>
-  <div id="toast" role="status" aria-live="polite"></div>
+  <main class="stage">
+    <div class="sizes" role="group" aria-label="Phone size">
+      <button type="button" data-device="iphone" aria-pressed="true">iPhone 15 · 393 × 852</button>
+      <button type="button" data-device="promax" aria-pressed="false">iPhone Pro Max · 430 × 932</button>
+      <button type="button" data-device="android" aria-pressed="false">Android · 360 × 780</button>
+    </div>
+    <div class="fit">
+      <div class="phone" data-device="iphone">
+        <span class="btn side-a" aria-hidden="true"></span><span class="btn side-b" aria-hidden="true"></span><span class="btn side-c" aria-hidden="true"></span>
+        <div class="screen">
+          <iframe title="Unveiled app preview" src="app.html?frame=iphone" allow="clipboard-write"></iframe>
+          <div class="statusbar" aria-hidden="true">
+            <span class="time">9:41</span>
+            <span class="island"></span>
+            <span class="icons">
+              <svg viewBox="0 0 18 12" width="18" height="12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+              <svg viewBox="0 0 16 12" width="16" height="12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.5 6.9a6.4 6.4 0 0 1 9 0L11.1 8.3a4.4 4.4 0 0 0-6.2 0zM1.3 4.7a9.5 9.5 0 0 1 13.4 0l-1.4 1.4a7.5 7.5 0 0 0-10.6 0z"/></svg>
+              <svg viewBox="0 0 27 12" width="27" height="12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.5" y="4" width="1.6" height="4" rx=".8" opacity=".4"/></svg>
+            </span>
+          </div>
+          <span class="homebar" aria-hidden="true"></span>
+        </div>
+      </div>
+    </div>
+    <p class="note">A clickable preview with fictional members. Nothing is saved or sent. <a href="app.html" target="_top">Open full screen</a></p>
+  </main>
 </body>
 </html>

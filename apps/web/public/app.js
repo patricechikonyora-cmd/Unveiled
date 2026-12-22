@@ -192,7 +192,14 @@ async function render() {
   stopBreathing();
   let me = null;
   try { me = await api('GET', '/v1/me'); } catch (e) { if (e.status !== 401) throw e; }
-  if (!me) { stopLive(); await renderShell(false); return authPage(); }
+  if (!me) {
+    stopLive(); await renderShell(false);
+    // Signed out: the welcome screen, or the form it leads to. A deep link (e.g. #/rooms) asks to sign in and returns there.
+    const where = (location.hash || '#/').replace(/\/+$/, '');
+    if (where === '#' || where === '#/' || where === '') return welcomePage();
+    return authPage(where === '#/join' ? 'register' : 'signin');
+  }
+  leaveWelcome();
   let profile = null;
   try { profile = await api('GET', '/v1/me/profile'); } catch (e) { if (e.status !== 404) throw e; }
   if (!profile) { await renderShell(false); return onboardingPage(); }
@@ -209,13 +216,34 @@ const fatal = (e) => show(h('h1', {}, 'Unveiled is not reachable'), h('p', {}, e
 
 // ---------- sign in / create account ----------
 
+// The approved welcome screen. Live text and real links over the approved photograph (stored locally).
+function welcomePage() {
+  document.body.classList.add('welcome-mode');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#390930');
+  show(h('section', { class: 'welcome', 'aria-labelledby': 'welcome-title' }, h('div', { class: 'welcome-stage' },
+    h('img', { class: 'welcome-photo', src: 'assets/welcome-couple.webp', alt: '', decoding: 'async', fetchpriority: 'high' }),
+    h('p', { class: 'welcome-mark' }, 'unveiled.'),
+    h('div', { class: 'welcome-copy' },
+      h('h1', { id: 'welcome-title' }, h('span', { class: 'w-connect' }, 'Connect.'), ' ', h('span', { class: 'w-intent' }, 'Intentionally.')),
+      h('p', { class: 'w-sub' }, 'Meet beyond appearances.', h('br'), 'Discover what brings you closer.'),
+      h('a', { class: 'w-primary', href: '#/join' }, 'Start connecting', h('span', { 'aria-hidden': 'true' }, '→')),
+      h('a', { class: 'w-secondary', href: '#/signin' }, 'I already have an account'),
+      h('p', { class: 'w-foot' }, 'No swiping. No public profiles. ', h('span', { class: 'w-dot', 'aria-hidden': 'true' }, '·'), ' 18+')))));
+}
+function leaveWelcome() {
+  if (!document.body.classList.contains('welcome-mode')) return;
+  document.body.classList.remove('welcome-mode');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#fdfaff');
+}
+
 function authPage(mode = 'signin') {
+  leaveWelcome();
   const signin = mode === 'signin';
   const form = h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
     if (signin) await api('POST', '/v1/auth/login', { email: d.email, password: d.password });
     else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? '2026-12' : '' });
-  }, { go: location.hash || '#/' }) },
+  }, { go: ['#/join', '#/signin', ''].includes(location.hash) ? '#/' : location.hash }) },
     h('label', { for: 'email' }, 'Email'),
     h('input', { id: 'email', name: 'email', type: 'email', autocomplete: 'email', required: true }),
     h('label', { for: 'password' }, 'Password', signin ? null : h('span', { class: 'hint' }, 'At least 12 characters. A short sentence works well.')),
@@ -226,7 +254,7 @@ function authPage(mode = 'signin') {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'terms', required: true }), 'I agree to the terms and privacy policy.'),
     ],
     h('button', { type: 'submit', class: 'primary' }, signin ? 'Sign in' : 'Create account'),
-    h('button', { type: 'button', class: 'ghost', onclick: () => authPage(signin ? 'register' : 'signin') },
+    h('a', { class: 'ghost', href: signin ? '#/join' : '#/signin' },
       signin ? 'New here? Create an account' : 'Already a member? Sign in'));
   show(
     h('div', { class: 'hero' }, h('span', { class: 'eyebrow' }, 'Values-led blind dating'),
