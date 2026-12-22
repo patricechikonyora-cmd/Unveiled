@@ -212,12 +212,19 @@ export function pulseRoutes(h: RouteHelpers): Record<string, Handler> {
     'POST /v1/me/pulse/moments/:id/messages': async (ctx) => {
       const actor = await pulseMember(ctx);
       const m = await momentFor(actor.accountId, ctx.params['id']!);
+      // A retried send (same Idempotency-Key) returns the stored message instead of counting twice.
+      const rawKey = ctx.req.headers['idempotency-key'];
+      const key = typeof rawKey === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(rawKey) ? rawKey : null;
+      if (key) {
+        const [prior] = await q<{ id: string }>(`SELECT id FROM pulse_messages WHERE sender_id = $1 AND idempotency_key = $2`, [actor.accountId, key]);
+        if (prior) { send(ctx.res, 200, { id: prior.id, replayed: true }); return; }
+      }
       const recent = (await q<{ body: string }>(
         `SELECT body FROM pulse_messages WHERE moment_id = $1 AND sender_id = $2 ORDER BY created_at DESC LIMIT 2`, [m.id, actor.accountId]))
         .map((r) => r.body).reverse();
       const body = await h.screenText(actor, 'pulse_message', ctx.body['body'], 250, recent);
-      const [row] = await q<{ pulse_send: string }>(`SELECT pulse_send($1, $2, $3)`, [m.id, actor.accountId, body]);
-      send(ctx.res, 201, { id: row!.pulse_send });
+      const [row] = await q<{ pulse_send_once: string }>(`SELECT pulse_send_once($1, $2, $3, $4)`, [m.id, actor.accountId, body, key]);
+      send(ctx.res, 201, { id: row!.pulse_send_once });
     },
 
     'POST /v1/me/pulse/moments/:id/finish': async (ctx) => {

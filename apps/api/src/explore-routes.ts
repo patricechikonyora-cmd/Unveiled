@@ -6,7 +6,6 @@
 //  - Haven entries are never joined with discovery, matching or notifications.
 
 import { POLLS, POLL_MIN_RESPONSES, WRITING_KINDS, HAVEN_KINDS } from '../../../packages/domain/src/index.ts';
-import { discoveryFor } from './content-routes.ts';
 import { hasMoneyRequest, MONEY_MESSAGE } from '../../../packages/validation/src/index.ts';
 import type { RouteHelpers, Handler } from './route-types.ts';
 import { HttpError } from './route-types.ts';
@@ -39,79 +38,6 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
       const a = await requireActor(ctx);
       await q(`UPDATE accounts SET matching_paused_until = 'infinity' WHERE id = $1 AND status IN ('active', 'paused', 'pending_verification') RETURNING id`, [a.accountId]);
       send(ctx.res, 200, { paused: true });
-    },
-
-    // ---- Discovery Rooms ----
-
-    'GET /v1/me/discovery': async (ctx) => {
-      const a = await requireActor(ctx);
-      const rooms = await discoveryFor(h, a.accountId);
-      const known = new Set(rooms.flatMap((r) => r.questions.map((x) => x.key)));
-      const answers = await q<{ question_key: string; choice: number; shared: boolean }>(
-        `SELECT question_key, choice, shared FROM discovery_answers WHERE account_id = $1 ORDER BY answered_at`, [a.accountId]);
-      const [s] = await q<{ share_with_match: boolean }>(`SELECT share_with_match FROM discovery_settings WHERE account_id = $1`, [a.accountId]);
-      send(ctx.res, 200, {
-        rooms,
-        answers: answers.filter((x) => known.has(x.question_key)).map((x) => ({ questionKey: x.question_key, choice: x.choice, shared: x.shared })),
-        shareWithMatch: s?.share_with_match ?? false,
-      });
-    },
-
-    'PUT /v1/me/discovery/answers/:key': async (ctx) => {
-      const a = await requireActor(ctx);
-      const [row] = await q<{ key: string; body: { choices: string[]; insight: string } }>(
-        `SELECT key, body FROM content_items WHERE kind = 'discovery_question' AND status = 'published' AND key = $1`, [ctx.params['key'] ?? '']);
-      if (!row) throw new HttpError(404, 'not_found', 'That question does not exist.');
-      const choice = Number(ctx.body['choice']);
-      if (!Number.isInteger(choice) || choice < 0 || choice >= row.body.choices.length) {
-        throw new HttpError(422, 'validation_failed', 'Choose one of the answers.');
-      }
-      // Changing an answer un-shares it, so a member never shares something they have not reviewed.
-      await q(`INSERT INTO discovery_answers (account_id, question_key, choice) VALUES ($1, $2, $3)
-               ON CONFLICT (account_id, question_key) DO UPDATE
-                 SET choice = EXCLUDED.choice, answered_at = now(),
-                     shared = discovery_answers.shared AND discovery_answers.choice = EXCLUDED.choice
-               RETURNING question_key`, [a.accountId, row.key, choice]);
-      send(ctx.res, 200, { saved: true, insight: row.body.insight });
-    },
-
-    'DELETE /v1/me/discovery/answers/:key': async (ctx) => {
-      const a = await requireActor(ctx);
-      await q(`DELETE FROM discovery_answers WHERE account_id = $1 AND question_key = $2 RETURNING question_key`, [a.accountId, ctx.params['key']]);
-      send(ctx.res, 200, { deleted: true });
-    },
-
-    /** Replace sharing choices as a whole: which answers, and whether sharing is on at all. */
-    'PUT /v1/me/discovery/sharing': async (ctx) => {
-      const a = await requireActor(ctx);
-      const keys = Array.isArray(ctx.body['shared']) ? ctx.body['shared'].filter((k): k is string => typeof k === 'string' && /^[a-z0-9_.]{2,60}$/.test(k)) : [];
-      const on = ctx.body['shareWithMatch'] === true;
-      await q(`UPDATE discovery_answers SET shared = (question_key = ANY($2::text[])) WHERE account_id = $1 RETURNING question_key`,
-        [a.accountId, `{${keys.join(',')}}`]);
-      await q(`INSERT INTO discovery_settings (account_id, share_with_match) VALUES ($1, $2)
-               ON CONFLICT (account_id) DO UPDATE SET share_with_match = EXCLUDED.share_with_match, updated_at = now()
-               RETURNING account_id`, [a.accountId, on]);
-      send(ctx.res, 200, { saved: true });
-    },
-
-    /** What your match chose to share — only after you have both accepted the introduction. */
-    'GET /v1/me/match/discovery': async (ctx) => {
-      const { match } = await requireMatch(ctx);
-      if (match.stage === 'offered') {
-        send(ctx.res, 200, { available: false, shared: [] });
-        return;
-      }
-      const rows = await q<{ text: string; choices: string[]; choice: number; room: string }>(
-        `SELECT c.body ->> 'text' AS text, ARRAY(SELECT jsonb_array_elements_text(c.body -> 'choices')) AS choices, d.choice, r.name AS room
-           FROM discovery_answers d
-           JOIN discovery_settings s ON s.account_id = d.account_id AND s.share_with_match
-           JOIN content_items c ON c.kind = 'discovery_question' AND c.key = d.question_key
-           JOIN discovery_rooms r ON r.id = c.room
-          WHERE d.account_id = $1 AND d.shared ORDER BY r.sort_order, c.sort_order`, [match.other_id]);
-      send(ctx.res, 200, {
-        available: true,
-        shared: rows.flatMap((r) => (r.choices[r.choice] ? [{ room: r.room, question: r.text, answer: r.choices[r.choice] }] : [])),
-      });
     },
 
     // ---- Editable values and must-haves (read back what the member saved) ----

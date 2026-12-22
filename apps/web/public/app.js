@@ -52,8 +52,8 @@ function heart(red) {
 }
 const bigHeart = (red = true) => h('div', { class: `bigheart${red ? '' : ' calm'}` }, heart(red));
 
-async function api(method, path, body) {
-  const headers = body !== undefined ? { 'content-type': 'application/json' } : {};
+async function api(method, path, body, extraHeaders = {}) {
+  const headers = { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...extraHeaders };
   // Tell the server which connection this screen was showing, so a stale tap can never act on a different one.
   if (method !== 'GET' && ctxCache?.match?.matchId && /^\/v1\/me\/(match\/|block)/.test(path)) headers['x-match-id'] = ctxCache.match.matchId;
   const res = await fetch(path, {
@@ -178,7 +178,7 @@ async function renderShell(signedIn, matched) {
 
 const ROUTES = {
   '': homeRoute, connect: connectPage, explore: explorePage, journey: journeyPage, you: youPage,
-  rooms: roomsPage, room: roomPage, report: reportPage, sharing: sharingPage, reflection: reflectionPage, letters: lettersPage,
+  rooms: roomsPage, room: roomPage, report: reportPage, history: historyPage, sharing: sharingPage, account: accountPage, reflection: reflectionPage, letters: lettersPage,
   lab: labPage, poll: pollPage, stories: storiesPage,
   haven: havenPage, feeling: feelingPage, guide: guidePage, breathe: breathePage, ground: groundPage, unsent: unsentPage,
   journal: journalPage, human: humanPage, help: helpPage,
@@ -229,7 +229,7 @@ function authPage(mode = 'signin') {
     h('button', { type: 'button', class: 'ghost', onclick: () => authPage(signin ? 'register' : 'signin') },
       signin ? 'New here? Create an account' : 'Already a member? Sign in'));
   show(
-    h('div', { class: 'hero' }, h('span', { class: 'eyebrow' }, 'Unveiled by EverVow'),
+    h('div', { class: 'hero' }, h('span', { class: 'eyebrow' }, 'Values-led blind dating'),
       h('h2', {}, 'Love, beyond the obvious.'), h('p', {}, 'No swiping. One introduction at a time.'), heart(false)),
     h('h1', {}, signin ? 'Welcome back.' : 'Begin with intention.'),
     h('p', {}, 'Write first. Meet next. See each other last.'),
@@ -735,97 +735,187 @@ async function explorePage() {
     h('div', { class: 'grid' }, exploreTiles()),
     h('h2', {}, 'Care for yourself'), havenLink(),
     line('◉', 'Conversation Room', 'Share your perspective', '#/poll'),
-    line('❀', 'My Discovery Report', 'Your personal insights', '#/report'),
+    line('❀', 'My Portrait', 'Your evolving reflections', '#/report'),
     line('♡', 'Unveiled Stories', 'Real stories, with consent', '#/stories'));
 }
 
-let discoveryCache = null;
-async function discovery() { discoveryCache = await api('GET', '/v1/me/discovery'); return discoveryCache; }
-const answered = (d, key) => d.answers.find((a) => a.questionKey === key);
+// ---------- Discovery Rooms, sessions and My Portrait ----------
+// Sessions are suggested at ten questions but any number is fine; answers save one by one and resume on any device.
+// Nothing here is a score or a diagnosis, and none of it is used to decide who you are matched with.
+
+const ROOM_GLYPHS = { emotional: '✺', ready: '♡', communication: '◉', values: '✧', affection: '❀', future: '♧', conflict: '∞', money: '◇' };
+const disclaimerNote = (text) => h('details', { class: 'disclaimer' }, h('summary', {}, 'About Discovery and insights'), h('p', {}, text));
+const crisisCard = () => h('div', { class: 'card warm', role: 'note' }, h('b', {}, 'You don’t have to carry this alone.'),
+  h('p', {}, 'What you wrote stays private. It won’t appear in your portrait or be shared with anyone. If you are in danger or thinking about harming yourself, please contact local emergency services or a crisis line now.'),
+  h('a', { class: 'primary', href: '#/help' }, 'Find support now'));
 
 async function roomsPage() {
-  const d = await discovery();
-  show(back('#/explore'), h('h1', {}, 'Discover yourself.'), h('p', {}, 'Eight areas of personal discovery. Skip anything. Change answers any time.'),
+  const d = await api('GET', '/v1/me/discovery');
+  const open = new Map(d.openSessions.map((o) => [o.room, o]));
+  const consent = h('button', { class: 'availability', role: 'switch', 'aria-checked': String(d.consent.ai),
+    onclick: act(() => api('PUT', '/v1/me/discovery/consent', { ai: !d.consent.ai }),
+      { message: d.consent.ai ? 'Adaptive questions turned off. Reviewed questions continue as normal.' : 'Adaptive questions turned on. You can turn this off any time.' }) },
+    h('span', {}, h('b', {}, 'Adaptive questions'), h('small', {}, d.consent.ai ? 'On — new questions can be created for you' : 'Off — reviewed questions only')),
+    h('span', { class: `switch${d.consent.ai ? ' on' : ''}`, 'aria-hidden': 'true' }, h('i')));
+  show(back('#/explore'), h('h1', {}, 'Discover yourself.'),
+    h('p', {}, 'Eight rooms. A suggested session is ten questions, but one is enough. Skip anything; your answers are saved as you go.'),
+    disclaimerNote(d.disclaimer),
     h('div', { class: 'grid' }, d.rooms.map((r, i) => {
-      const n = r.questions.filter((q) => answered(d, q.key)).length;
-      return tile(['✺', '♡', '◉', '✧', '❀', '♧', '∞', '◇'][i], r.name, `${n} of ${r.questions.length} explored`, `#/room/${r.id}`, i);
+      const o = open.get(r.id);
+      const sub = o ? `In progress · ${o.answered} answered` : r.fresh ? `${r.answered} explored · ${r.fresh} new` : `${r.answered} explored · all caught up`;
+      return tile(ROOM_GLYPHS[r.id] ?? '✺', r.name, sub, `#/room/${r.id}`, i);
     })),
-    link('#/report', 'View my report'));
+    link('#/room/all', 'A mix from every room', 'secondary'),
+    h('h2', {}, 'Your choices'),
+    consent,
+    h('details', { class: 'card plain' }, h('summary', {}, 'How adaptive questions use your data'),
+      h('p', {}, 'When the reviewed questions in a room run low, Unveiled can ask an AI service to suggest new ones. It receives only the room, its topics and up to five of your recent multiple-choice answers — never your written notes, Haven, letters, name, contact details or anything about your matches.'),
+      h('p', {}, 'Every suggestion is checked for safety, sensitive topics and repeats before you see it. If nothing safe and new is available, we tell you rather than repeat old questions. Turning this off withdraws questions created for you that nobody has reviewed yet.')),
+    line('❀', 'My Portrait', `${d.totalAnswered} reflection${d.totalAnswered === 1 ? '' : 's'} so far`, '#/report'),
+    line('✎', 'Review my answers', 'Change or remove any answer', '#/history'));
 }
 
-const skipped = new Set();
-async function roomPage(_c, roomId, step) {
-  const d = discoveryCache ?? await discovery();
-  const room = d.rooms.find((r) => r.id === roomId);
-  if (!room) return navigate('#/rooms');
-  const idx = d.rooms.indexOf(room);
-  if (step === 'insight') {
-    const q = room.questions.find((x) => x.key === store.get('lastQ'));
-    const a = q && answered(d, q.key);
-    if (q && a) {
-      return show(h('span', { class: 'eyebrow' }, 'Your personal insight'), h('h1', {}, 'A little more about you.'),
-        card(h('b', {}, 'Your preference'), h('p', {}, q.choices[a.choice])), card(h('p', {}, q.insight)),
-        h('p', { class: 'muted' }, 'A self-reported preference, not a psychological assessment.'),
-        link(`#/room/${room.id}`, 'Continue discovery'));
-    }
+const sessionState = { last: null, support: false };
+async function roomPage(_c, roomId) {
+  if (!roomId) return navigate('#/rooms');
+  let s;
+  try { s = await api('POST', '/v1/me/discovery/sessions', { room: roomId }); } catch (e) { if (e.status === 422) return navigate('#/rooms'); throw e; }
+  drawSession(s);
+}
+
+function drawSession(s) {
+  const last = sessionState.last;
+  const support = sessionState.support;
+  sessionState.last = null; sessionState.support = false;
+  const head = [back('#/rooms', 'Rooms'), h('span', { class: 'eyebrow' }, `${s.roomName} · ${s.answered} answered${s.target ? ` · suggested ${s.target}` : ''}`),
+    progress(Math.min(s.answered, s.target), s.target)];
+  const lastCard = last ? h('div', { class: 'card insight', role: 'status' }, h('span', { class: 'eyebrow' }, 'A small reflection'),
+    last.choice ? h('p', {}, h('b', {}, `You chose “${last.choice}”. `)) : null, h('p', {}, last.insight),
+    h('small', {}, 'Based only on this answer. A reflection, not an assessment.')) : null;
+  const finish = h('button', { class: 'ghost', onclick: act(() => api('POST', `/v1/me/discovery/sessions/${s.id}/end`), { message: 'Saved. Come back any time.', go: '#/report' }) }, 'Finish for now');
+  if (!s.question) {
+    return show(head, support ? crisisCard() : lastCard,
+      h('h1', {}, s.suggestedComplete ? 'A lovely session.' : 'That’s all for now.'),
+      h('p', {}, s.notice ?? 'You have answered every question available here.'),
+      link('#/report', 'See My Portrait'), link('#/rooms', 'Another room', 'secondary'), finish);
   }
-  const next = room.questions.find((q) => !answered(d, q.key) && !skipped.has(q.key));
-  if (!next) {
-    skipped.clear();
-    return show(back('#/rooms'), bigHeart(false), h('h1', { class: 'center' }, `${room.name}, explored.`),
-      h('p', { class: 'center' }, 'You can revisit or change your answers in your report.'), link('#/report', 'View my report'), link('#/rooms', 'Another room', 'secondary'));
-  }
-  const pos = room.questions.indexOf(next);
+  const q = s.question;
   let choice = -1;
-  const opts = next.choices.map((c, i) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
+  const err = h('p', { class: 'error', role: 'alert' });
+  const opts = q.choices.map((c, i) => h('button', { type: 'button', class: 'option', 'aria-pressed': 'false', onclick: (e) => {
     choice = i; opts.forEach((o) => o.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); err.textContent = '';
   } }, c));
-  const err = h('p', { class: 'error', role: 'alert' });
-  show(back('#/rooms'), h('span', { class: 'eyebrow' }, `${room.name} · ${pos + 1} of ${room.questions.length}`), progress(pos + 1, room.questions.length),
-    h('div', { class: `card tile c${idx}` }, h('h1', {}, next.text)),
-    h('div', { role: 'group', 'aria-label': 'Answers' }, opts),
+  const note = q.allowNote ? h('textarea', { id: 'dnote', rows: q.noteRequired ? 4 : 2, maxlength: 1000,
+    placeholder: q.qtype === 'exercise' ? 'Try it, then note what you noticed (optional)' : q.noteRequired ? 'A few words is plenty' : 'Add a few words if you like (optional)',
+    'aria-label': q.noteRequired ? 'Your answer' : 'Optional note' }) : null;
+  const kind = { prompt: 'A new question', followup: 'Following on from your answer', scenario: 'A practical scenario', reflection: 'A deeper reflection', exercise: 'A small exercise' }[q.qtype] ?? 'A question';
+  show(head, support ? crisisCard() : lastCard,
+    s.suggestedComplete ? h('p', { class: 'muted' }, `You have reached the suggested ${s.target}. Keep going as long as you like.`) : null,
+    h('span', { class: 'eyebrow' }, kind),
+    h('div', { class: 'card question' }, h('h1', {}, q.text)),
+    opts.length ? h('div', { role: 'group', 'aria-label': 'Answers' }, opts) : null,
+    note, err,
     h('button', { class: 'primary', onclick: (ev) => {
-      if (choice < 0) { err.textContent = 'Choose an answer or skip.'; return; }
+      const text = note?.value.trim() ?? '';
+      if (choice < 0 && !text) { err.textContent = opts.length ? 'Choose an answer, write a few words, or skip.' : 'Write a few words, or skip.'; return; }
       return act(async () => {
-        await api('PUT', `/v1/me/discovery/answers/${next.key}`, { choice });
-        store.set('lastQ', next.key);
-        await discovery();
-      }, { go: `#/room/${room.id}/insight` })(ev);
-    } }, 'Discover my insight'),
-    err,
-    h('button', { class: 'secondary', onclick: () => { skipped.add(next.key); render(); } }, 'Skip for now'));
+        const r = await api('POST', `/v1/me/discovery/sessions/${s.id}/answer`, { key: q.key, choice: choice < 0 ? null : choice, ...(text ? { note: text } : {}) });
+        sessionState.last = r.insight ? { insight: r.insight, choice: r.choice } : null;
+        sessionState.support = r.support;
+        drawSession(r.next);
+      })(ev);
+    } }, 'Save my answer'),
+    h('button', { class: 'secondary', onclick: act(async () => drawSession(await api('POST', `/v1/me/discovery/sessions/${s.id}/skip`, { key: q.key }))) }, 'Skip this one'),
+    finish,
+    h('p', { class: 'muted center' }, 'Skipping has no effect on anything. Your answers are private unless you choose to share them.'));
 }
 
-async function reportPage() {
-  const d = await discovery();
-  const total = d.answers.length;
-  show(back('#/explore'),
-    h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '❀'), h('h1', {}, 'Your relationship portrait.'),
-      h('p', {}, `${total} reflection${total === 1 ? '' : 's'} explored`)),
-    total ? d.rooms.map((r) => {
-      const mine = r.questions.filter((q) => answered(d, q.key));
-      return mine.length ? card(h('b', {}, r.name), mine.map((q) => h('p', {}, q.choices[answered(d, q.key).choice], ' ',
-        h('button', { class: 'inline', 'aria-label': `Remove your answer to: ${q.text}`, onclick: act(() => api('DELETE', `/v1/me/discovery/answers/${q.key}`), { message: 'Removed.' }) }, 'Remove')))) : null;
-    }) : h('p', {}, 'Nothing yet. Your portrait grows as you explore the Discovery Rooms.'),
-    h('p', { class: 'muted' }, 'This reflects your own preferences — not a measure of readiness or worth. It is never used to decide who you are matched with.'),
-    total ? link('#/sharing', 'Choose what to share') : link('#/rooms', 'Start discovering'));
+const BASIS = { self_report: 'In your own words', tentative: 'A tentative reading — it may not fit' };
+const ROOM_SHORT = { emotional: 'Emotional', ready: 'Ready', communication: 'Communication', values: 'Values', affection: 'Affection', future: 'Future', conflict: 'Conflict', money: 'Money' };
+async function reportPage(_c, sub, arg) {
+  const versionView = sub === 'v' && /^\d+$/.test(arg ?? '');
+  const data = versionView ? await api('GET', `/v1/me/portrait/versions/${arg}`) : await api('GET', '/v1/me/portrait');
+  const p = data.portrait;
+  const fb = (i) => h('div', { class: 'feedback', role: 'group', 'aria-label': 'Does this fit you?' },
+    [['fits', 'Fits me'], ['partly', 'Partly'], ['not_quite', 'Not quite']].map(([v, label]) => h('button', { class: 'chip', 'aria-pressed': String(i.feedback === v),
+      onclick: act(() => api('PUT', '/v1/me/portrait/feedback', { insightKey: i.key, verdict: v }),
+        { message: v === 'not_quite' ? 'Thanks. This will be left out of your portrait.' : 'Thanks for telling us.' }) }, label)));
+  const insight = (i) => h('div', { class: `insightrow ${i.basis}` },
+    h('small', { class: 'basis' }, BASIS[i.basis]), h('p', {}, i.text),
+    h('details', {}, h('summary', {}, 'Why am I seeing this?'),
+      i.evidence.map((e) => h('p', { class: 'evidence' }, h('small', {}, e.question), h('br'), h('b', {}, e.answer))),
+      h('a', { class: 'inline', href: '#/history' }, 'Change these answers')),
+    versionView ? null : fb(i));
+  const roomCounts = Object.entries(p.byRoom).map(([r, n]) => h('span', { class: `pill${n ? '' : ' empty'}` }, `${ROOM_SHORT[r] ?? r} ${n}`));
+  const sections = p.sections.filter((s) => s.insights.length || s.gap).map((s) => h('section', { class: 'card portrait' }, h('h2', {}, s.title),
+    s.insights.length ? s.insights.map(insight) : null, s.gap ? h('p', { class: 'muted' }, s.gap) : null));
+  show(back(versionView ? '#/report' : '#/explore'),
+    h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '❀'), h('h1', {}, versionView ? `My Portrait · version ${data.version}` : 'My Portrait.'),
+      h('p', {}, `${p.answerCount} reflection${p.answerCount === 1 ? '' : 's'} · ${p.roomsCovered} of 8 rooms`),
+      data.createdAt ? h('small', {}, `Last updated ${when(data.createdAt)}`) : null),
+    disclaimerNote(p.disclaimer),
+    p.answerCount === 0 ? card(h('p', {}, 'Your portrait begins with your first answer. There is no minimum.'), link('#/rooms', 'Start discovering')) : [
+      h('div', { class: 'chips', 'aria-label': 'Reflections by room' }, roomCounts),
+      p.milestone.reached ? h('p', { class: 'muted' }, `You have reached ${p.milestone.reached} reflections${p.milestone.next ? ` — next milestone ${p.milestone.next}` : ''}. Milestones mark your effort, not a score.`) : null,
+      p.changes && (p.changes.added.length || p.changes.removed.length) ? card(h('b', {}, 'What changed since last time'),
+        p.changes.added.length ? h('p', {}, `New: ${p.changes.added.length} insight${p.changes.added.length === 1 ? '' : 's'}.`) : null,
+        p.changes.removed.length ? h('p', {}, `No longer shown: ${p.changes.removed.length}.`) : null) : null,
+      sections,
+      p.tensions.length ? h('section', { class: 'card portrait' }, h('h2', {}, 'Things that pull in different directions'),
+        h('p', { class: 'muted' }, 'People are rarely one thing. These are worth noticing, not resolving.'), p.tensions.map(insight)) : null,
+      card(h('b', {}, 'For you'), h('p', {}, p.encouragement)),
+    ],
+    versionView ? null : [
+      link('#/rooms', 'Continue discovering'),
+      h('button', { class: 'secondary', onclick: act(async () => toast((await api('POST', '/v1/me/portrait/regenerate', {})).message)) }, 'Refresh my portrait'),
+      data.versions?.length > 1 ? h('details', { class: 'card plain' }, h('summary', {}, `Earlier versions (${data.versions.length})`),
+        data.versions.map((v) => h('p', {}, h('a', { class: 'inline', href: `#/report/v/${v.version}` }, `Version ${v.version}`), ` · ${v.answers} reflections · ${when(v.createdAt)}`))) : null,
+      line('◇', 'Choose what to share', 'Item by item, with one connection', '#/sharing'),
+      line('✎', 'Review my answers', 'Change or remove any answer', '#/history'),
+      h('button', { class: 'ghost', onclick: act(() => api('DELETE', '/v1/me/portrait'), { message: 'Portrait history deleted. Your answers are kept.' }) }, 'Delete portrait history'),
+    ],
+    h('p', { class: 'muted' }, 'Private to you. Never used to decide who you are matched with.'));
+}
+
+async function historyPage() {
+  const { answers } = await api('GET', '/v1/me/discovery/history');
+  const row = (a) => {
+    const sel = h('select', { 'aria-label': `Change your answer to: ${a.question}` },
+      a.choices.length ? a.choices.map((c, i) => h('option', { value: String(i), selected: a.choice === i }, c)) : null,
+      h('option', { value: '', selected: a.choice === null }, a.choices.length ? 'No option — keep my note' : 'Written answer'));
+    const note = h('textarea', { rows: 2, maxlength: 1000, 'aria-label': 'Your note' }, a.note ?? '');
+    return card(h('span', { class: 'eyebrow' }, a.roomName), h('p', {}, h('b', {}, a.question)),
+      a.private ? h('p', { class: 'muted' }, 'Kept private and out of your portrait.') : null,
+      a.choices.length ? sel : null, note,
+      h('div', { class: 'actions' },
+        h('button', { class: 'pulsemini', onclick: act(() => api('PUT', `/v1/me/discovery/answers/${a.key}`,
+          { choice: sel.value === '' || !a.choices.length ? null : Number(sel.value), note: note.value }), { message: 'Answer updated.' }) }, 'Save change'),
+        h('button', { class: 'inline', onclick: act(() => api('DELETE', `/v1/me/discovery/answers/${a.key}`), { message: 'Answer removed.' }) }, 'Remove')));
+  };
+  show(back('#/report', 'My Portrait'), h('h1', {}, 'Your answers.'),
+    h('p', {}, 'Change or remove anything. Your portrait updates the next time you open it. Removed questions are never offered again automatically.'),
+    answers.length ? answers.map(row) : h('p', {}, 'Nothing yet.'),
+    answers.length ? h('button', { class: 'ghost', onclick: act(() => api('DELETE', '/v1/me/discovery'), { message: 'All Discovery answers cleared.', go: '#/rooms' }) }, 'Clear all my Discovery answers') : null);
 }
 
 async function sharingPage() {
-  const d = await discovery();
-  const qs = new Map(d.rooms.flatMap((r) => r.questions.map((q) => [q.key, { ...q, room: r.name }])));
+  const d = await api('GET', '/v1/me/discovery/sharing');
+  if (!d.canShare) {
+    return show(back('#/report'), h('h1', {}, 'Share only what you choose.'),
+      card(h('p', {}, 'Sharing opens once you and a connection have both accepted an introduction. You will choose each answer yourself, for that person only.')),
+      h('p', { class: 'muted' }, 'Nothing is ever shared automatically. Written notes, Haven entries and your portrait are never shared.'));
+  }
   const form = h('form', { onsubmit: act(async (ev) => {
-    const f = new FormData(ev.target);
-    await api('PUT', '/v1/me/discovery/sharing', { shareWithMatch: f.get('consent') === 'on', shared: f.getAll('share') });
-  }, { message: 'Sharing choices saved.', go: '#/report' }) },
-    d.answers.length ? d.answers.map((a) => { const q = qs.get(a.questionKey); return q ? h('label', { class: 'option' },
-      h('input', { type: 'checkbox', name: 'share', value: a.questionKey, checked: a.shared }), h('span', {}, h('small', { class: 'muted' }, `${q.room} · `), q.choices[a.choice])) : null; })
-      : h('p', {}, 'Answer a few Discovery Room questions first.'),
-    h('label', { class: 'option' }, h('input', { type: 'checkbox', name: 'consent', checked: d.shareWithMatch }),
-      h('span', {}, 'I approve sharing the selected answers with a match once we have both accepted the introduction.')),
-    h('button', { type: 'submit', class: 'primary' }, 'Save sharing choices'));
+    const keys = new FormData(ev.target).getAll('share');
+    await api('PUT', '/v1/me/discovery/sharing', { keys });
+  }, { message: 'Sharing choices saved for this connection.' }) },
+    d.items.length ? d.items.map((i) => h('label', { class: 'option' }, h('input', { type: 'checkbox', name: 'share', value: i.key, checked: i.shared }),
+      h('span', {}, h('small', { class: 'muted' }, i.question), h('br'), i.answer))) : h('p', {}, 'Answer a few Discovery questions first.'),
+    d.items.length ? h('button', { type: 'submit', class: 'primary' }, 'Share selected with this connection') : null);
   show(back('#/report'), h('h1', {}, 'Share only what you choose.'),
-    h('p', {}, 'Nothing is shared by default. Haven entries and private writing are never included. Turn sharing off any time and it stops immediately.'), form);
+    h('p', {}, `Selected answers are visible to ${d.recipient} only, and only while it lasts. Untick anything to stop sharing it straight away.`),
+    form,
+    d.items.some((i) => i.shared) ? h('button', { class: 'secondary', onclick: act(() => api('DELETE', '/v1/me/discovery/sharing'), { message: 'Sharing stopped.' }) }, 'Stop sharing everything') : null);
 }
 
 async function reflectionPage() {
@@ -1081,14 +1171,32 @@ async function pastPage() {
 
 // ---------- you ----------
 
+function accountPage() {
+  const pw = h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Your password' });
+  show(back('#/you'), h('h1', {}, 'Your data.'),
+    card(h('b', {}, 'Download a copy'), h('p', {}, 'Everything you have given us, as a file you can keep: profile, preferences, Discovery answers, portrait versions, writing and Haven entries.'),
+      h('button', { class: 'secondary', onclick: act(async () => {
+        const data = await api('GET', '/v1/me/export');
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        const a = h('a', { href: url, download: 'unveiled-my-data.json' }); document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      }, { message: 'Your data is downloading.' }) }, 'Download my data')),
+    h('form', { class: 'card plain', onsubmit: act((ev) => api('DELETE', '/v1/me', { password: formData(ev.target).password }), { message: 'Your account has been deleted.', go: '#/' }) },
+      h('b', {}, 'Delete my account'),
+      h('p', {}, 'This closes any open connection or Moment and permanently removes your profile, answers, portrait, writing and Haven. Safety reports about others are kept without your details. This cannot be undone.'),
+      h('label', {}, 'Enter your password to confirm', pw),
+      h('button', { type: 'submit', class: 'secondary danger' }, 'Delete my account permanently')));
+}
+
 function youPage({ profile }) {
   show(h('section', { class: 'profile' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, profile.firstName[0]), h('h1', {}, profile.firstName), h('p', {}, 'Your private profile')),
-    line('❀', 'Discovery Report', 'Your personal insights', '#/report'),
+    line('❀', 'My Portrait', 'Your evolving reflections', '#/report'),
     line('◇', 'Sharing preferences', 'Control your information', '#/sharing'),
     line('♡', 'Matchmaking', 'Your intentions, preferences and pause', '#/matchmaking'),
     line('◈', 'Privacy and safety', 'Trusted contact and reporting', '#/safety'),
     line('∞', 'Past connections', 'Second chances', '#/past'),
     line('♧', 'Notifications', 'Updates on your journey', '#/updates'),
+    line('⇩', 'Your data', 'Download a copy or delete your account', '#/account'),
     havenLink(),
     h('button', { class: 'ghost', onclick: act(async () => { await api('POST', '/v1/auth/logout'); store.clearAll(); }, { message: 'Signed out. Until next time.', go: '#/' }) }, 'Sign out'));
 }
@@ -1137,13 +1245,13 @@ async function safetyPage() {
 const NOTE_LINK = {
   match_offered: '#/connect', match_update: '#/connect', date_proposed: '#/connect', date_confirmed: '#/connect', date_changed: '#/connect',
   decision_open: '#/connect', unveiled: '#/connect', milestone: '#/connect', new_message: '#/messages', second_chance: '#/past',
-  match_closed: '#/connect', feedback_received: '#/connect', pulse_invite: '#/pulse', pulse_update: '#/pulse/moment',
+  match_closed: '#/connect', feedback_received: '#/connect', pulse_invite: '#/pulse', pulse_update: '#/pulse/moment', portrait_update: '#/report',
 };
 const NOTE_TITLE = {
   match_offered: 'You have a new introduction', match_update: 'An update on your connection', date_proposed: 'A date has been proposed',
   date_confirmed: 'Your date is confirmed', date_changed: 'Your date has changed', decision_open: 'A decision is waiting for you', unveiled: 'You are unveiled',
   milestone: 'A milestone to confirm', new_message: 'A new message', second_chance: 'About a second chance', match_closed: 'A connection has closed',
-  feedback_received: 'Kind words from a past introduction', pulse_invite: 'Someone would like a Moment with you', pulse_update: 'An update on your Moment',
+  feedback_received: 'Kind words from a past introduction', pulse_invite: 'Someone would like a Moment with you', pulse_update: 'An update on your Moment', portrait_update: 'Something new in your reflections',
 };
 
 async function updatesPage() {
@@ -1162,18 +1270,28 @@ async function updatesPage() {
 
 const MOODS = { happy: ['😊', 'Happy'], reflective: ['🌙', 'Reflective'], talkative: ['💬', 'Talkative'], hopeful: ['🌱', 'Hopeful'],
   relaxed: ['☕', 'Relaxed'], inspired: ['✨', 'Inspired'], playful: ['😄', 'Playful'], curious: ['📚', 'Curious'] };
+// The shared mood token map. Lavender purple is the resting color until a mood is chosen.
+const MOOD_COLORS = { happy: '#EAB83D', reflective: '#A478E0', talkative: '#438DE1', hopeful: '#45B981',
+  relaxed: '#C89265', inspired: '#EB79B3', playful: '#F28A49', curious: '#42BFC4' };
+const MOOD_DEFAULT = '#A478E0';
+const moodColor = (m) => MOOD_COLORS[m] ?? MOOD_DEFAULT;
+// The viewer's waveform color lives on the root element, which survives redraws, so the change can glide.
+function setWaveMood(m) { document.documentElement.style.setProperty('--mood-color', moodColor(m)); }
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
 const STARTERS = ['What is something you are genuinely excited about?', 'What would your ideal Sunday look like?', 'What is something life has taught you recently?',
   'What small thing always makes you smile?', 'If you could learn one new skill, what would it be?'];
-const pulseState = { mood: null, filter: 'same', starter: 0, choice: null, warn: null };
+const pulseState = { mood: null, published: null, filter: 'same', starter: 0, choice: null, warn: null, send: null };
 const WAVE = 'M0 35H43L57 22L69 8L83 55L100 20L113 35H143L156 25L166 44L181 5L195 55L210 35H300';
 const wave = (cls = 'pulsewave') => svg('svg', { class: cls, viewBox: '0 0 300 65', 'aria-hidden': 'true' },
-  svg('path', { class: 'wave-base', d: WAVE, stroke: '#b98bde', 'stroke-width': '2.5', fill: 'none', 'stroke-linejoin': 'round' }),
-  svg('path', { class: 'wave-signal', d: WAVE, pathLength: '100', stroke: '#f9e2ff', 'stroke-width': '3.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
-  svg('circle', { class: 'wave-dot', r: '3', fill: '#fff4ff' }, svg('animateMotion', { dur: '2.2s', repeatCount: 'indefinite', path: WAVE })));
+  svg('path', { class: 'wave-base', d: WAVE, 'stroke-width': '2.5', fill: 'none', 'stroke-linejoin': 'round' }),
+  svg('path', { class: 'wave-signal', d: WAVE, pathLength: '100', 'stroke-width': '3.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+  svg('circle', { class: 'wave-dot', r: '3' }, svg('animateMotion', { dur: '2.2s', repeatCount: 'indefinite', path: WAVE })));
 const pulseEntry = () => h('a', { class: 'pulseentry', href: '#/pulse' }, h('span', { class: 'eyebrow' }, 'Pulse · Connect now'),
   h('b', {}, 'Who’s on your wavelength?'), wave(), h('small', {}, 'Share your mood. Enjoy a meaningful conversation. →'));
 const moodLabel = (m) => (MOODS[m] ? MOODS[m][1] : 'Here');
-const avatar = (name, mood) => h('div', { class: `pulseavatar m-${mood ?? 'reflective'}`, 'aria-hidden': 'true' }, (name ?? '?')[0]);
+// Each member's ring shows THEIR published mood, never the viewer's. The text label beside it carries the meaning too.
+const initials = (name) => String(name ?? '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const avatar = (name, mood) => h('div', { class: `pulseavatar${MOOD_COLORS[mood] ? ` ringed m-${mood}` : ''}`, 'aria-hidden': 'true', 'data-mood': mood ?? '' }, initials(name));
 let pulseClock = null;
 function clock(endsAt) {
   const t = Math.max(0, Math.ceil((new Date(endsAt).getTime() - Date.now()) / 1000));
@@ -1195,8 +1313,15 @@ async function pulsePage(c, sub, arg) {
   if (sub === 'report') return pulseReportPage(p);
   if (p.moment || p.outcome) return navigate('#/pulse/moment');
 
-  pulseState.mood = pulseState.mood ?? p.me?.mood ?? 'reflective';
-  const people = p.people.filter((x) => pulseState.filter === 'all' || x.mood === pulseState.mood);
+  // Selection stays on this device until it is shared. A shared mood lasts two hours; when it lapses the
+  // selection resets to lavender so nobody is shown as available by mistake.
+  if (p.me?.mood) pulseState.published = p.me.mood;
+  else if (pulseState.published) { pulseState.published = null; pulseState.mood = null; }
+  if (pulseState.mood === null && p.me?.mood) pulseState.mood = p.me.mood;
+  setWaveMood(pulseState.mood);
+  const mine = pulseState.mood;
+  const people = (pulseState.filter === 'same' && mine ? p.people.filter((x) => x.mood === mine) : [...p.people])
+    .sort((a, b) => Number(b.mood === mine) - Number(a.mood === mine));
   const status = h('input', { id: 'pulseStatus', type: 'text', maxlength: 140, placeholder: 'What would you enjoy talking about?', 'aria-label': 'What would you enjoy talking about?' });
   show(
     connectTabs('pulse'),
@@ -1210,12 +1335,14 @@ async function pulsePage(c, sub, arg) {
     p.outgoing ? card(h('b', {}, 'Invitation sent.'), h('p', {}, `Waiting for ${p.outgoing.firstName} to accept. It expires in ${clock(p.outgoing.expiresAt)}.`),
       h('button', { class: 'secondary', onclick: act(() => api('POST', `/v1/me/pulse/invitations/${p.outgoing.id}`, { action: 'cancel' }), { message: 'Invitation cancelled.' }) }, 'Cancel invitation')) : null,
     h('div', { class: 'moodgrid', role: 'group', 'aria-label': 'Your mood' }, Object.entries(MOODS).map(([key, [emoji, label]]) =>
-      h('button', { class: `mood m-${key}`, 'aria-pressed': String(pulseState.mood === key), onclick: () => { pulseState.mood = key; render(); } }, h('span', { 'aria-hidden': 'true' }, emoji), label))),
+      h('button', { class: `mood m-${key}`, 'aria-pressed': String(pulseState.mood === key),
+        onclick: () => { pulseState.mood = key; setWaveMood(key); render(); } }, h('span', { 'aria-hidden': 'true' }, emoji), label))),
+    !pulseState.mood ? h('p', { class: 'muted' }, 'Choose a mood. Nobody sees it until you share it.') : null,
     p.me && p.me.mood === pulseState.mood
       ? card(h('b', {}, '● You are open to talking'), h('p', {}, `${moodLabel(p.me.mood)} · ${p.me.status || 'Available for a Moment'}`),
         h('button', { class: 'secondary', onclick: act(() => api('DELETE', '/v1/me/pulse/mood'), { message: 'Your mood has been removed.' }) }, 'Remove my mood'))
       : h('form', { onsubmit: act(() => api('PUT', '/v1/me/pulse/mood', { mood: pulseState.mood, status: status.value }), { message: 'You are open to talking for the next two hours.' }) },
-        status, h('button', { type: 'submit', class: 'primary' }, p.me ? 'Update my mood' : 'Share my mood')),
+        status, h('button', { type: 'submit', class: 'primary', disabled: !pulseState.mood }, p.me ? 'Update my mood' : 'Share my mood')),
     h('h2', {}, 'Available now'),
     h('div', { class: 'pulse-tabs', role: 'group', 'aria-label': 'Who to show' },
       h('button', { 'aria-pressed': String(pulseState.filter === 'same'), onclick: () => { pulseState.filter = 'same'; render(); } }, 'Same mood'),
@@ -1224,7 +1351,7 @@ async function pulsePage(c, sub, arg) {
       h('div', { class: 'pulserow' }, avatar(x.firstName, x.mood), h('div', {}, h('b', {}, x.firstName), h('br'), h('small', {}, `${moodLabel(x.mood)} · online now${x.saved ? ' · saved Moment' : ''}`)),
         p.me ? h('a', { class: 'pulsemini', href: `#/pulse/invite/${x.ref}` }, 'Connect') : null),
       x.status ? h('p', {}, x.status) : null))
-      : card(h('p', {}, pulseState.filter === 'same' ? 'No one shares this mood right now. Try Everyone.' : 'No one is available right now. Share your mood and check back soon.')),
+      : card(h('p', {}, pulseState.filter === 'same' && mine ? 'No one shares this mood right now. Try Everyone.' : 'No one is available right now. Share your mood and check back soon.')),
     p.me ? null : h('p', { class: 'muted' }, 'Share your mood to connect with someone.'),
     h('p', { class: 'pulse-note' }, 'First names and moods only. Contact details stay protected, and either of you can leave at any time.'));
   pulseClock = setInterval(() => { if (location.hash !== '#/pulse') clearInterval(pulseClock); }, 1000);
@@ -1283,7 +1410,9 @@ async function pulseMomentPage(p) {
     warn,
     m.messagesLeft > 0 ? h('form', { class: 'compose', onsubmit: act(async () => {
       warn.replaceChildren();
-      try { await api('POST', `/v1/me/pulse/moments/${m.id}/messages`, { body: input.value }); input.value = ''; pulseState.warn = null; }
+      // One key per message: a retry after a dropped connection is recognised by the server and never counted twice.
+      if (!pulseState.send || pulseState.send.text !== input.value) pulseState.send = { text: input.value, key: newKey() };
+      try { await api('POST', `/v1/me/pulse/moments/${m.id}/messages`, { body: input.value }, { 'idempotency-key': pulseState.send.key }); input.value = ''; pulseState.warn = null; pulseState.send = null; }
       catch (e) {
         // Intercepted before delivery: keep the text so it can be edited, and keep the note visible.
         if (e.code === 'identity_protected') { pulseState.warn = e.message; warn.replaceChildren(h('div', { class: 'pulsewarn' }, e.message)); }

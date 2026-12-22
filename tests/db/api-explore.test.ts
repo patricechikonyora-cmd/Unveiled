@@ -71,36 +71,33 @@ test('discovery answers stay private until shared, and only a mutually accepted 
 
   const d = await call('GET', '/v1/me/discovery', undefined, ada.token);
   assert.equal(d.body.rooms.length, 8);
-  assert.equal(d.body.rooms.flatMap((r: { questions: unknown[] }) => r.questions).length, 40);
-  assert.equal(d.body.shareWithMatch, false);
-
-  assert.equal((await call('PUT', '/v1/me/discovery/answers/values.quality', { choice: 9 }, ada.token)).status, 422);
-  assert.equal((await call('PUT', '/v1/me/discovery/answers/nope.nothing', { choice: 0 }, ada.token)).status, 404);
-  const saved = await call('PUT', '/v1/me/discovery/answers/values.quality', { choice: 0 }, ada.token);
-  assert.equal(saved.status, 200, saved.raw);
-  assert.match(saved.body.insight, /practising/);
-  await call('PUT', '/v1/me/discovery/answers/affection.appreciated', { choice: 1 }, ada.token);
+  assert.match(d.body.disclaimer, /not therapy/);
+  // Answers come through sessions; here they are placed directly to keep this test about sharing.
+  db.sql(`INSERT INTO discovery_answers (account_id, question_key, choice) VALUES ('${ada.accountId}', 'values.quality', 0), ('${ada.accountId}', 'affection.appreciated', 1);`);
 
   for (const p of [ada, ben]) await call('POST', `/v1/staff/accounts/${p.accountId}/verification`, { outcome: 'verified', reason: 'synthetic' }, verifier.token);
   assert.equal((await call('POST', '/v1/staff/matching/run', { reason: 'batch' }, admin.token)).body.created, 1);
 
-  // Before both accept: nothing, even if shared.
-  await call('PUT', '/v1/me/discovery/sharing', { shareWithMatch: true, shared: ['values.quality'] }, ada.token);
+  // Before both accept: sharing is not possible yet.
+  assert.equal((await call('GET', '/v1/me/discovery/sharing', undefined, ada.token)).body.canShare, false);
+  assert.equal((await call('PUT', '/v1/me/discovery/sharing', { keys: ['values.quality'] }, ada.token)).status, 409);
   assert.equal((await call('GET', '/v1/me/match/discovery', undefined, ben.token)).body.available, false);
   for (const p of [ada, ben]) await call('POST', '/v1/me/match/decision', { decision: 'yes' }, p.token);
 
-  // After: only the one answer she chose.
+  // After: only the one answer she approved, for this connection.
+  await call('PUT', '/v1/me/discovery/sharing', { keys: ['values.quality'] }, ada.token);
   let seen = await call('GET', '/v1/me/match/discovery', undefined, ben.token);
   assert.deepEqual(seen.body.shared, [{ room: 'Values & Purpose', question: 'Which quality matters most to you in a partner?', answer: 'Honesty' }]);
 
-  // Changing an answer un-shares it; turning sharing off hides everything.
+  // Editing an answer withdraws its share; revoking hides everything at once.
   await call('PUT', '/v1/me/discovery/answers/values.quality', { choice: 1 }, ada.token);
   assert.equal((await call('GET', '/v1/me/match/discovery', undefined, ben.token)).body.shared.length, 0);
-  await call('PUT', '/v1/me/discovery/sharing', { shareWithMatch: false, shared: ['values.quality', 'affection.appreciated'] }, ada.token);
-  assert.equal((await call('GET', '/v1/me/match/discovery', undefined, ben.token)).body.shared.length, 0);
-  await call('PUT', '/v1/me/discovery/sharing', { shareWithMatch: true, shared: ['affection.appreciated'] }, ada.token);
+  await call('PUT', '/v1/me/discovery/sharing', { keys: ['affection.appreciated'] }, ada.token);
   seen = await call('GET', '/v1/me/match/discovery', undefined, ben.token);
   assert.equal(seen.body.shared[0].answer, 'Quality time');
+  await call('DELETE', '/v1/me/discovery/sharing', undefined, ada.token);
+  assert.equal((await call('GET', '/v1/me/match/discovery', undefined, ben.token)).body.shared.length, 0);
+  await call('PUT', '/v1/me/discovery/sharing', { keys: ['affection.appreciated'] }, ada.token);
 
   // Messages are locked before the unveiling.
   assert.equal((await call('POST', '/v1/me/match/messages', { body: 'Hello' }, ada.token)).status, 409);
