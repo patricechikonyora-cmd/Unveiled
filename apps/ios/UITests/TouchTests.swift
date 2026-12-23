@@ -21,8 +21,10 @@ final class TouchTests: XCTestCase {
         page.secureTextFields.firstMatch.tap(); page.secureTextFields.firstMatch.typeText("a long enough password\n")
         XCTAssertTrue(page.links["Explore"].waitForExistence(timeout: 180))
         photo("02-home")
-        for (i, tab) in ["Explore", "Journey", "You"].enumerated() {
-            page.links[tab].firstMatch.tap()
+        for (i, (tab, heading)) in [("Explore", "Explore your world"), ("Journey", "Your journey"), ("You", "Your private profile")].enumerated() {
+            let text = page.staticTexts[heading]
+            touch(page.links[tab].firstMatch, until: text)
+            XCTAssertTrue(text.exists, "\(tab) opens")
             photo("0\(i + 3)-\(tab.lowercased())")
         }
         let terms = page.links.containing(NSPredicate(format: "label CONTAINS 'Terms, privacy'")).firstMatch

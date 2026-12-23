@@ -11,7 +11,7 @@ import json,sys
 d=json.load(sys.stdin)["devices"]; runs=sorted((k for k in d if "iOS" in k and d[k]), key=lambda k:[int(x) for x in k.split("iOS-")[1].split("-")])
 ps=[p for p in d[runs[-1]] if p["name"].startswith("iPhone")]
 print(next((p for p in ps if "Pro" in p["name"] and "Max" not in p["name"]), ps[0])["udid"])')
-xcrun simctl boot "$phone" || true
+xcrun simctl boot "$phone" || true   # starts while the app is being built
 xcrun simctl bootstatus "$phone" -b
 common=(-project Unveiled.xcodeproj -destination "id=$phone" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO)
 run() { name=$1; shift; echo "== $name"; set +e; xcodebuild "$@" > "$out/$name.log" 2>&1; code=$?; set -e; if [ $code != 0 ]; then grep -E "error:|failed|Never true|^Page:|\*\* " "$out/$name.log" | sort -u | head -40; fi; return $code; }

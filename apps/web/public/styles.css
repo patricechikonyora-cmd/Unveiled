@@ -494,3 +494,6 @@ span.eyebrow.center { display: block; text-align: center; }
 
 /* Holding a finger on a button or link must not highlight its words. Letters, messages and other text stay selectable. */
 a, button, summary, label, .tabs, .appbar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* iPhones zoom in on any box with lettering under 16px, and stay zoomed. */
+input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: max(16px, 1em) !important; }
