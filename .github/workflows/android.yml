@@ -29,6 +29,14 @@ jobs:
           if gradle --console=plain -q preStoreReleaseBuild 2>/dev/null; then echo 'A store build without a server must fail'; exit 1; fi
           gradle --console=plain -PbuildNumber=${{ github.run_number }} -PserverUrl=https://app.example.test bundleStoreRelease
           ls -la app/build/outputs/bundle/storeRelease
+      - name: Check that signing works (with a throwaway key)
+        working-directory: apps/android
+        env: { UPLOAD_KEYSTORE: /tmp/throwaway.jks, UPLOAD_KEYSTORE_PASSWORD: throwaway, UPLOAD_KEY_ALIAS: upload, UPLOAD_KEY_PASSWORD: throwaway }
+        run: |
+          keytool -genkeypair -keystore /tmp/throwaway.jks -storepass throwaway -keypass throwaway -alias upload -keyalg RSA -keysize 2048 -validity 30 -dname CN=throwaway
+          gradle --console=plain -PserverUrl=https://app.example.test bundleStoreRelease
+          jarsigner -verify app/build/outputs/bundle/storeRelease/app-store-release.aab | grep -q 'jar verified'
+          rm /tmp/throwaway.jks
       - name: Start the demo server (fictional members)
         run: |
           npm ci

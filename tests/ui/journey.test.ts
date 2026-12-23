@@ -278,6 +278,31 @@ test('polish: drawn icons everywhere, password reveal, a second tap for what can
   await ctx.close();
 });
 
+test('terms and privacy open over the sign-up form without losing what was typed, and on public pages', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/app/#/join');
+  await page.fill('#email', 'kept@example.test');
+  for (const name of ['terms of use', 'privacy policy']) {
+    await page.click(`button:has-text("${name}")`);
+    await page.waitForSelector('dialog.legalbox[open] >> text=Draft.');
+    assert.equal(await page.isChecked('input[name="terms"]'), false, 'reading is not agreeing');
+    await page.click('dialog.legalbox button:has-text("Close")');
+    await page.waitForSelector('dialog.legalbox', { state: 'detached' });
+  }
+  assert.equal(await page.inputValue('#email'), 'kept@example.test');
+  for (const slug of ['', 'terms', 'privacy', 'child-safety', 'delete-account', 'contact']) {
+    const res = await page.goto(`${base}/legal/${slug}`);
+    assert.equal(res.status(), 200);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, slug);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(253, 250, 255)', 'styled');
+  }
+  await page.goto(`${base}/legal/delete-account`);
+  await page.click('text=Sign in to delete your account');
+  await page.waitForSelector('text=Welcome back.');
+  await ctx.close();
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();

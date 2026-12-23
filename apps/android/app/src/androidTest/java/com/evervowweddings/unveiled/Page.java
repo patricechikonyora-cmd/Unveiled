@@ -68,7 +68,8 @@ final class Page {
     }
 
     void photo(String name) throws Exception {
-        Thread.sleep(1500);
+        until("!document.querySelector('main[aria-busy]')");
+        Thread.sleep(3000);
         Bitmap b = in.getUiAutomation().takeScreenshot();
         File dir = new File(app.getExternalFilesDir(null), "shots");
         dir.mkdirs();

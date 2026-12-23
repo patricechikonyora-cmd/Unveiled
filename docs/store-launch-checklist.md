@@ -12,9 +12,8 @@ This is the biggest open risk for both stores.
   do both anyway.
 - In our favour: members choose who to invite, only verified members take part, first names are shown, messages are
   limited, and Pulse sits beside matchmaking.
-- Against us: Home currently opens on Pulse by default, so a reviewer may meet it first.
-- Options: open Home on My connection in the store version; describe Pulse clearly in the review notes; or leave
-  Pulse out of the first Apple release. **Owner decision needed.**
+- Done for Android: the app opens on My connection, and a clear note for the reviewer is drafted. The browser version
+  still opens on Pulse. Still open: whether to leave Pulse out of the first Apple release.
 
 ## Costs
 
@@ -28,34 +27,36 @@ This is the biggest open risk for both stores.
 Choose the account type before paying. A new **personal** Google Play account must run a closed test with at least
 12 testers for 14 days in a row before release. They can be volunteers. Business accounts need a D-U-N-S number.
 
-## Requirements
+## Requirements (updated 23 December 2026)
 
 | Requirement | Store | Where we are |
 |---|---|---|
-| Delete my account inside the app | Both | Done (You > Your data) |
+| Android app | Google | Built and tested on a virtual phone (`docs/store/android-release.md`) |
+| Delete my account | Both | Done, in the app and on the web. A fault that blocked it for members who had written letters is fixed |
 | Report and block | Both | Done for matches and Pulse |
-| Adults only | Both | Sign-up checks date of birth. Turn on Play Console's minor blocking; set Apple's age rating |
-| Privacy policy, on a public page and in the app | Both | **Missing** |
-| Terms that define and ban harmful content | Both | **Missing**, though the sign-up box already mentions terms |
-| Published standards against child sexual abuse and exploitation | Google | **Missing** |
-| Named child safety contact, and a process for reporting to authorities | Google | **Missing**: needs a real person |
-| Web page for requesting account deletion | Google | **Missing** |
-| Published contact details | Apple | **Missing** |
-| Filter for objectionable text before it is posted | Apple | **Missing**: today's filter only protects identity and contact details |
-| Reports answered promptly by real people | Both | **Missing**: tools exist, staff do not |
-| Demo account and running server for the reviewer | Apple | Not set up |
-| More than a repackaged website | Apple | Native app not started (`docs/decisions/0005-native-apps.md`) |
-| Clearly different from other dating apps | Apple | Lead with letters first, one introduction at a time, photos last |
-| Data safety form (Google), privacy labels (Apple) | Both | Not started; must match the privacy policy |
-| Store name, description, screenshots | Both | Not started; retake `docs/screens`, which is out of date |
+| Filter for harmful text before it is sent | Both | Done: threats, hate, self-harm, sexual messages, money, contact details |
+| Terms, privacy policy, child safety standards, deletion and contact pages | Both | **Drafts written.** Need a lawyer and your business details |
+| Named child safety contact, and a process for reporting to authorities | Google | **Needs a real person** |
+| Reports answered promptly by real people | Both | **Needs real people** |
+| Adults only | Both | Sign-up checks date of birth. Identity checks are done by staff by hand; no provider is connected |
+| Live server | Both | **Not set up.** The software is ready and refuses to open to the public with unfinished legal details |
+| Demo account for the reviewer | Both | Make one on the live server |
+| Store text, pictures, data safety answers | Google | Drafted in `docs/store/` |
+| Right to use the couple's photograph in advertising | Both | **Please confirm** |
+| iPhone app | Apple | Not started |
 
-## Suggested order
+## What a lawyer should look at
 
-1. Free now: draft the terms, privacy policy and child safety standards; build the public deletion and contact pages;
-   add the objectionable-text filter; decide on Pulse.
-2. Before real members: legal review, a real safety contact, identity-check provider, hosting.
-3. Then: developer accounts, Android app, closed test, Google Play.
-4. Last: iPhone app and Apple review.
+Governing law, disputes and liability (not in the drafts); privacy rights where you will operate; US state laws on online
+dating safety notices; how long to keep safety reports; how long the hosting company keeps backups.
+
+## What only you can do
+
+1. Business name, address, contact email, and a named safety contact.
+2. Lawyer's review of the drafts.
+3. Hosting, then the Google Play account (US$25).
+4. If the account is personal: 12 volunteers for 14 days in a row.
+5. Upload and submit.
 
 ## Official pages
 

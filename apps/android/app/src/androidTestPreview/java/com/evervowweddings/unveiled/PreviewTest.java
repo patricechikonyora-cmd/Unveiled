@@ -22,7 +22,7 @@ public class PreviewTest {
         p.tap("button[type=submit]");
         p.until("!!document.querySelector('nav.tabs a')");
         // The Android app opens on My connection, not Pulse.
-        p.see("Connect.");
+        p.see("Your connection space");
         p.photo("02-home");
         String[][] screens = {{"#/explore", "explore"}, {"#/rooms", "discover"}, {"#/haven", "haven"}, {"#/journey", "journey"}, {"#/you", "Terms, privacy and contact"},
             {"#/legal/terms", "Draft."}, {"#/legal/privacy", "What we collect"}, {"#/safety", "Report a concern"}, {"#/account", "Delete my account"}, {"#/pulse", "energy"}};

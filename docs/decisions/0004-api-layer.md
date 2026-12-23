@@ -13,3 +13,6 @@ The blueprint requires server-enforced transitions and transactional one-match e
 
 ## Consequences
 - Business logic is split between TypeScript (validation, matching, response shaping) and SQL (state transitions). Tests cover both, and the transition list is duplicated in `match-stages.ts` and the SQL guard; `domain.test.ts` checks the enum vocabularies stay aligned.
+
+## Update, 23 December 2026
+Hosted environments now use `PgDb` (`pg` with a connection pool). It sends the same statements as `PsqlDb`, and the whole database suite passes through both. `PsqlDb` remains for tests and local work.
