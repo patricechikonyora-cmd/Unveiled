@@ -4,6 +4,9 @@ set -euxo pipefail
 out=apps/android/app/build/outputs/apk; pkg=com.evervowweddings.unveiled; shots="$PWD/shots"; mkdir -p "$shots"
 adb wait-for-device
 adb shell settings put global window_animation_scale 0
+# The virtual phone's own apps sometimes freeze; their pop-ups must not cover ours. A crash in our app still fails the test.
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 run() { # package
   adb shell am instrument -w "$1.test/androidx.test.runner.AndroidJUnitRunner" | tee "/tmp/$1.txt"
   adb logcat -d -s chromium:E AndroidRuntime:E | tail -40 || true
