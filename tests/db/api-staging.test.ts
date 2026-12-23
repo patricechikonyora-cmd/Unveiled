@@ -43,8 +43,8 @@ const reg = (email: string, extra: Record<string, unknown> = {}, at = base) => c
   { email, password: 'a long enough password', dateOfBirth: '1990-02-14', acceptedPolicyVersion: '2026-12', ...extra }, undefined, at);
 
 test('private staging: config, invite-only sign-up, no indexing', async () => {
-  assert.deepEqual((await call('GET', '/v1/config')).body, { staging: true, inviteRequired: true, passwordReset: true });
-  assert.deepEqual((await call('GET', '/v1/config', undefined, undefined, plainBase)).body, { staging: false, inviteRequired: false, passwordReset: false });
+  assert.deepEqual((await call('GET', '/v1/config')).body, { staging: true, inviteRequired: true, passwordReset: true, legal: { draft: true } });
+  assert.deepEqual((await call('GET', '/v1/config', undefined, undefined, plainBase)).body, { staging: false, inviteRequired: false, passwordReset: false, legal: { draft: true } });
   const none = await reg('ana@example.test');
   assert.equal(none.status, 403);
   assert.equal(none.body.error, 'invite_required');

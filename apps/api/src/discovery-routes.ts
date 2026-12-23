@@ -471,7 +471,11 @@ export function discoveryRoutes(h: RouteHelpers & { ai?: DiscoveryAI | undefined
         portraitFeedback: await many(`SELECT insight_key, verdict, note, updated_at FROM portrait_feedback WHERE account_id = $1`),
         privateWriting: await many(`SELECT kind, prompt, body, created_at FROM private_writings WHERE account_id = $1`),
         haven: await many(`SELECT kind, prompt, body, created_at FROM haven_entries WHERE account_id = $1`),
-        loveLettersYouWrote: await many(`SELECT question, answer, asked_at FROM love_letters WHERE asker_id = $1`),
+        loveLetterQuestionsYouAsked: await many(`SELECT question, asked_at FROM love_letters WHERE asker_id = $1`),
+        loveLetterAnswersYouWrote: await many(`SELECT l.answer, l.answered_at FROM love_letters l JOIN match_participants mp ON mp.match_id = l.match_id
+           WHERE mp.account_id = $1 AND l.asker_id <> $1 AND l.answer IS NOT NULL`),
+        trustedContact: await one(`SELECT name, phone, email FROM trusted_contacts WHERE account_id = $1`),
+        pollAnswers: await many(`SELECT * FROM poll_responses WHERE account_id = $1`),
         messagesYouSent: await many(`SELECT body, created_at FROM messages WHERE sender_id = $1`),
         pulseMessagesYouSent: await many(`SELECT body, created_at FROM pulse_messages WHERE sender_id = $1`),
         notifications: await many(`SELECT kind, created_at FROM notifications WHERE account_id = $1`),

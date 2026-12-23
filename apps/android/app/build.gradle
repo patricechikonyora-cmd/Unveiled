@@ -1,0 +1,83 @@
+plugins { id 'com.android.application' }
+
+// The address of the live server, e.g. -PserverUrl=https://app.example.com . Only the store version uses it.
+def serverUrl = (project.findProperty('serverUrl') ?: '').toString().replaceAll('/+$', '')
+def buildNumber = (project.findProperty('buildNumber') ?: '1').toString().toInteger()
+def preview = layout.buildDirectory.dir('previewAssets')
+
+// The upload key is never in this repository. It comes from the environment when a store build is signed.
+def uploadStore = System.getenv('UPLOAD_KEYSTORE')
+
+android {
+    namespace 'com.evervowweddings.unveiled'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.evervowweddings.unveiled'   // permanent once uploaded to Google Play
+        minSdk 26
+        targetSdk 36
+        versionCode buildNumber
+        versionName '1.0.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        // Not a secret: only for the preview, so that a newer preview can replace an older one.
+        preview { storeFile file('../keys/preview.keystore'); storePassword 'preview'; keyAlias 'preview'; keyPassword 'preview' }
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storePassword System.getenv('UPLOAD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+    flavorDimensions 'edition'
+    productFlavors {
+        // The whole app with fictional people and no server. Never goes to a store.
+        preview {
+            dimension 'edition'
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            resValue 'string', 'app_name', 'Unveiled Preview'
+            buildConfigField 'String', 'START_URL', '"https://preview.unveiled.invalid/app.html"'
+            buildConfigField 'boolean', 'PREVIEW', 'true'
+        }
+        // The real app, connected to the live server.
+        store {
+            dimension 'edition'
+            resValue 'string', 'app_name', 'Unveiled'
+            buildConfigField 'String', 'START_URL', "\"${serverUrl}/app/\""
+            buildConfigField 'boolean', 'PREVIEW', 'false'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.preview }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (uploadStore) signingConfig signingConfigs.upload
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { preview { assets.srcDir preview } }
+    lint { abortOnError true; warningsAsErrors false; checkReleaseBuilds true }
+}
+
+def previewAssets = tasks.register('previewAssets', Exec) {
+    workingDir rootProject.projectDir.parentFile.parentFile
+    commandLine 'bash', 'scripts/build-preview.sh', preview.get().asFile.path
+    outputs.upToDateWhen { false }
+}
+tasks.configureEach { t ->
+    if (t.name != 'previewAssets' && t.name.contains('Preview') && (t.name.contains('Assets') || t.name.toLowerCase().contains('lint'))) t.dependsOn previewAssets
+    if (t.name == 'preStoreReleaseBuild') t.doFirst {
+        if (!serverUrl.startsWith('https://')) throw new GradleException('The store version needs the live server: -PserverUrl=https://...')
+    }
+}
+
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

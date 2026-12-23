@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test builds only: lets the automatic tests reach the demo server on the same machine (10.0.2.2). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/test_network" android:usesCleartextTraffic="false" tools:replace="android:usesCleartextTraffic" />
+</manifest>

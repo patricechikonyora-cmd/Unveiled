@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FDFAFF</color>
+    <color name="plum">#390930</color>
+    <color name="purple">#542280</color>
+    <color name="ink">#291735</color>
+    <string name="offline_title">You’re offline.</string>
+    <string name="offline_text">Unveiled needs a connection. Check your internet, then try again.</string>
+    <string name="try_again">Try again</string>
+    <string name="saved">Saved.</string>
+    <string name="not_saved">The file could not be saved. Please try again.</string>
+    <string name="no_app">No app on this phone can open that.</string>
+    <style name="Unveiled" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/purple</item>
+        <item name="android:colorAccent">@color/purple</item>
+        <item name="android:windowBackground">@color/plum</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

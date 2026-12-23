@@ -1,13 +1,13 @@
 # Unveiled API and web apps (staging and, later, production). Node runs the TypeScript sources directly
-# (type stripping, Node >= 22.18), so there is no build step and no runtime npm dependencies.
+# (type stripping, Node >= 22.18), so there is no build step. The only runtime dependency is `pg`.
 FROM node:22-bookworm-slim
-# psql is how the current database adapter and the migration script talk to Postgres. Replace with a pooled
-# driver before a public beta (see docs/deploy/staging-runbook.md).
+# psql is used by the migration and staff scripts. The running app uses the pooled `pg` driver.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/unveiled
-COPY package.json tsconfig.json ./
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/web/public ./apps/web/public
