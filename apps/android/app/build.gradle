@@ -3,7 +3,7 @@ plugins { id 'com.android.application' }
 // The address of the live server, e.g. -PserverUrl=https://app.example.com . Only the store version uses it.
 def serverUrl = (project.findProperty('serverUrl') ?: '').toString().replaceAll('/+$', '')
 def buildNumber = (project.findProperty('buildNumber') ?: '1').toString().toInteger()
-def preview = layout.buildDirectory.dir('previewAssets')
+def previewDir = layout.buildDirectory.dir('previewAssets')
 
 // The upload key is never in this repository. It comes from the environment when a store build is signed.
 def uploadStore = System.getenv('UPLOAD_KEYSTORE')
@@ -61,13 +61,13 @@ android {
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    sourceSets { preview { assets.srcDir preview } }
+    sourceSets { preview { assets.srcDir previewDir } }
     lint { abortOnError true; warningsAsErrors false; checkReleaseBuilds true }
 }
 
 def previewAssets = tasks.register('previewAssets', Exec) {
     workingDir rootProject.projectDir.parentFile.parentFile
-    commandLine 'bash', 'scripts/build-preview.sh', preview.get().asFile.path
+    commandLine 'bash', 'scripts/build-preview.sh', previewDir.get().asFile.path
     outputs.upToDateWhen { false }
 }
 tasks.configureEach { t ->
