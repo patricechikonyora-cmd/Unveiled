@@ -2,6 +2,7 @@
 // Identity details are handled by identity.ts; money requests are refused everywhere, even after unveiling.
 
 import type { Result } from '../../domain/src/index.ts';
+import { breaksConduct, CONDUCT_MESSAGE } from './conduct.ts';
 import { findIdentityDetails, identityMessage, type IdentityFinding } from './identity.ts';
 
 export const MONEY_MESSAGE = 'Requests involving money are not allowed. If someone asks you for money, please report it.';
@@ -24,7 +25,8 @@ export function screenPreUnveiling(raw: unknown, maxLength: number, recent: read
   const text = raw.trim();
   if ([...text].length > maxLength) return { ok: false, errors: [`Please keep it under ${maxLength} characters.`], identity: [] };
   const identity = findIdentityDetails(text, recent);
-  const errors = [...(identity.length ? [identityMessage(identity)] : []), ...(hasMoneyRequest(text) ? [MONEY_MESSAGE] : [])];
+  const errors = [...(identity.length ? [identityMessage(identity)] : []), ...(hasMoneyRequest(text) ? [MONEY_MESSAGE] : []),
+    ...(breaksConduct(text) ? [CONDUCT_MESSAGE] : [])];
   return errors.length ? { ok: false, errors, identity } : { ok: true, value: text, errors: [], identity };
 }
 

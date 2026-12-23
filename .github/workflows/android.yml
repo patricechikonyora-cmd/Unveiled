@@ -1,0 +1,85 @@
+name: Android
+# Builds both editions of the Android app and tests them on a virtual phone. Nothing is sent to a store.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['apps/android/**', 'apps/web/**', 'scripts/android-ci.sh', 'scripts/build-preview.sh', '.github/workflows/android.yml']
+concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Build both editions
+        working-directory: apps/android
+        run: |
+          gradle --console=plain -PbuildNumber=${{ github.run_number }} -PserverUrl=http://10.0.2.2:8080 \
+            assemblePreviewDebug assemblePreviewDebugAndroidTest assembleStoreDebug assembleStoreDebugAndroidTest lintStoreDebug
+      - name: Check the store build (smaller, protected; not signed)
+        working-directory: apps/android
+        run: |
+          if gradle --console=plain -q preStoreReleaseBuild 2>/dev/null; then echo 'A store build without a server must fail'; exit 1; fi
+          gradle --console=plain -PbuildNumber=${{ github.run_number }} -PserverUrl=https://app.example.test bundleStoreRelease
+          ls -la app/build/outputs/bundle/storeRelease
+      - name: Check that signing works (with a throwaway key)
+        working-directory: apps/android
+        env: { UPLOAD_KEYSTORE: /tmp/throwaway.jks, UPLOAD_KEYSTORE_PASSWORD: throwaway, UPLOAD_KEY_ALIAS: upload, UPLOAD_KEY_PASSWORD: throwaway }
+        run: |
+          keytool -genkeypair -keystore /tmp/throwaway.jks -storepass throwaway -keypass throwaway -alias upload -keyalg RSA -keysize 2048 -validity 30 -dname CN=throwaway
+          gradle --console=plain -PserverUrl=https://app.example.test bundleStoreRelease
+          jarsigner -verify app/build/outputs/bundle/storeRelease/app-store-release.aab | grep -q 'jar verified'
+          rm /tmp/throwaway.jks
+      - name: Start the demo server (fictional members)
+        run: |
+          npm ci
+          nohup node scripts/demo.ts > /tmp/demo.log 2>&1 & echo $! > /tmp/demo.pid
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/v1/health && break; sleep 1; done || (cat /tmp/demo.log; exit 1)
+      - name: Allow the virtual phone to use hardware speed-up
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test on a virtual phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: ./scripts/android-ci.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          retention-days: 14
+          path: |
+            shots/
+            apps/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk
+            apps/android/app/build/reports/lint-results-storeDebug.txt
+
+  # Keeps only the newest preview app and its screenshots on the "android-preview" branch, to download on a phone.
+  save:
+    needs: android
+    if: always() && github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: out }
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir save && cd save && git init -qb android-preview
+          cp ../out/apps/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk unveiled-preview.apk
+          mkdir screenshots && cp ../out/shots/*.png screenshots/ || true
+          printf '# Unveiled Preview for Android\n\nThe newest preview build: the whole app with fictional people, no server. Built from %s. Tests on the virtual phone: %s.\n' "$GITHUB_SHA" "${{ needs.android.result }}" > README.md
+          git add -A && git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Preview build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-preview

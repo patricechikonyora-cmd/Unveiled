@@ -483,3 +483,11 @@ span.eyebrow.center { display: block; text-align: center; }
 .howsteps li::before { content: counter(step); flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #e9d7f8; color: var(--purple); font-weight: 700; }
 .howsteps li:not(:last-child)::after { content: ''; position: absolute; left: 17px; top: 42px; bottom: 6px; width: 2px; border-radius: 2px; background: #e2d1ee; }
 .howsteps p { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
+
+/* Terms, privacy and contact */
+.legal h2 { font-size: 18px; margin: 26px 0 4px; } .legal ul { padding-left: 1.15em; margin: 6px 0; } .legal li { margin: 6px 0; } .legal p { margin: 6px 0; }
+.draftnote { background: #fff0d6; color: #5d3a05; padding: 11px 14px; border-radius: 14px; font-size: 14px; }
+.inlinelink { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: var(--purple); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.legalbox { border: 0; border-radius: 24px; padding: 22px; width: min(440px, calc(100vw - 32px)); max-height: 82dvh; box-sizing: border-box; background: var(--paper); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+.legalbox::backdrop { background: rgba(41, 23, 53, .55); }
+.legalbox .legal > h2:first-child { margin-top: 0; font-size: 24px; }

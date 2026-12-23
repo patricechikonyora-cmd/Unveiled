@@ -1,6 +1,7 @@
 // Unveiled member app — dependency-free. All rules are enforced by the API; this only presents them.
 // DOM is built with createElement/textContent (never innerHTML with data), so member text cannot inject markup.
 // Visual reference: the approved handoff design (docs/design/handoff/unveiled.html).
+import { LEGAL_ORDER, legalPages, POLICY_VERSION } from './legal-text.js';
 import { drawn } from './icons.js';
 import { createScene, foundAt, meetAfter } from './yes-moment.js';
 
@@ -206,9 +207,11 @@ const ROUTES = {
   journal: journalPage, human: humanPage, help: helpPage,
   past: pastPage, matchmaking: matchmakingPage, profile: profileEditPage, privacy: privacyPage, safety: safetyPage,
   updates: updatesPage, messages: messagesPage, leave: leavePage,
-  pulse: pulsePage, closed: closedPage, how: howPage,
+  pulse: pulsePage, closed: closedPage, how: howPage, legal: legalPage,
 };
 
+// True inside the Android app, which adds this to the browser's name.
+const inStoreApp = /\bUnveiledApp\//.test(navigator.userAgent);
 let ctxCache = null;
 // Public, non-secret settings from the server (test environment, invite code needed, password reset available).
 let appConfig = null;
@@ -252,6 +255,7 @@ async function renderOnce() {
     const where = (location.hash || '#/').replace(/\/+$/, '');
     if (where === '#' || where === '#/' || where === '') return welcomePage();
     if (where === '#/forgot') return forgotPage();
+    if (where.startsWith('#/legal')) { leaveWelcome(); return legalPage(null, where.split('/')[2]); }
     return authPage(where === '#/join' ? 'register' : 'signin');
   }
   leaveWelcome();
@@ -286,7 +290,7 @@ if ('serviceWorker' in navigator && document.querySelector('link[rel="manifest"]
 let installPrompt = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
 addEventListener('appinstalled', () => { installPrompt = null; });
-const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isInstalled = () => inStoreApp || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // ---------- sign in / create account ----------
@@ -317,7 +321,7 @@ function authPage(mode = 'signin') {
   const form = h('form', { onsubmit: act(async (ev) => {
     const d = formData(ev.target);
     if (signin) await api('POST', '/v1/auth/login', { email: d.email, password: d.password });
-    else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? '2026-12' : '',
+    else await api('POST', '/v1/auth/register', { email: d.email, password: d.password, dateOfBirth: d.dateOfBirth, acceptedPolicyVersion: d.terms ? POLICY_VERSION : '',
       ...(appConfig?.inviteRequired ? { inviteCode: d.inviteCode } : {}) });
   }, { go: ['#/join', '#/signin', ''].includes(location.hash) ? '#/' : location.hash }) },
     h('label', { for: 'email' }, 'Email'),
@@ -332,7 +336,8 @@ function authPage(mode = 'signin') {
       ] : null,
       h('label', { for: 'dob' }, 'Date of birth', h('span', { class: 'hint' }, 'Unveiled is for adults 18 and over. We verify this.')),
       h('input', { id: 'dob', name: 'dateOfBirth', type: 'date', required: true }),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'terms', required: true }), 'I agree to the terms and privacy policy.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'terms', required: true }), 
+        h('span', {}, 'I agree to the ', legalPopup('terms', 'terms of use'), ' and the ', legalPopup('privacy', 'privacy policy'), '.')),
     ],
     h('button', { type: 'submit', class: 'primary' }, signin ? 'Sign in' : 'Create account'),
     h('a', { class: 'ghost', href: signin ? '#/join' : '#/signin' },
@@ -482,7 +487,8 @@ function greeting() {
 
 // Home is Connect or Pulse, whichever the member last chose. A new connection always opens on Connect.
 const homeMode = {
-  get() { return store.get('home-mode') === 'connect' ? 'connect' : 'pulse'; },
+  // The store app opens on My connection, so matchmaking comes first; the browser version opens on Pulse.
+  get() { return (store.get('home-mode') ?? (inStoreApp ? 'connect' : 'pulse')) === 'connect' ? 'connect' : 'pulse'; },
   set(v) { store.set('home-mode', v); },
 };
 async function homeRoute(c) {
@@ -1396,12 +1402,44 @@ async function pastPage() {
 
 // ---------- you ----------
 
+// ---------- terms, privacy, child safety, deletion and contact (same words as the public pages at /legal/) ----------
+
+const legalBody = (page) => [
+  appConfig?.legal?.draft === false ? null : h('p', { class: 'draftnote', role: 'note' }, h('b', {}, 'Draft. '), 'This document has not been reviewed by a lawyer yet and is not in force.'),
+  h('p', {}, page.intro),
+  ...page.sections.map(([title, blocks]) => h('section', {}, h('h2', {}, title),
+    ...blocks.map((b) => (Array.isArray(b) ? h('ul', {}, ...b.map((x) => h('li', {}, x))) : h('p', {}, b)))))];
+
+async function legalPage(c, slug) {
+  const pages = legalPages(appConfig?.legal ?? {});
+  const page = Object.hasOwn(pages, slug ?? '') ? pages[slug] : null;
+  if (!page) {
+    return show(back(c ? '#/you' : '#/'), h('h1', {}, 'Terms, privacy and contact.'),
+      ...LEGAL_ORDER.map((s) => line({ terms: 'book', privacy: 'shield', 'child-safety': 'people', 'delete-account': 'download', contact: 'letter' }[s], pages[s].title, '', `#/legal/${s}`)));
+  }
+  show(back('#/legal'), h('h1', {}, `${page.title}.`), h('div', { class: 'legal' }, legalBody(page)));
+}
+
+// Opens a document over the sign-up form, so nothing already typed is lost.
+function legalPopup(slug, label) {
+  return h('button', { type: 'button', class: 'inlinelink', onclick: () => {
+    const page = legalPages(appConfig?.legal ?? {})[slug];
+    const box = h('dialog', { class: 'legalbox', 'aria-label': page.title },
+      h('div', { class: 'legal' }, h('h2', {}, page.title), legalBody(page)),
+      h('button', { type: 'button', class: 'primary', onclick: () => box.close() }, 'Close'));
+    box.addEventListener('close', () => box.remove());
+    document.body.append(box); box.showModal();
+  } }, label);
+}
+
 function accountPage() {
   const pw = passwordField({ name: 'password', autocomplete: 'current-password', 'aria-label': 'Your password' });
   show(back('#/you'), h('h1', {}, 'Your data.'),
     card(h('b', {}, 'Download a copy'), h('p', {}, 'Everything you have given us, as a file you can keep: profile, preferences, Discovery answers, portrait versions, writing and Haven entries.'),
       h('button', { class: 'secondary', onclick: act(async () => {
         const data = await api('GET', '/v1/me/export');
+        // The Android app asks where to save the file; browsers download it.
+        if (window.UnveiledApp?.saveFile) return window.UnveiledApp.saveFile('unveiled-my-data.json', JSON.stringify(data, null, 2));
         const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
         const a = h('a', { href: url, download: 'unveiled-my-data.json' }); document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -1441,6 +1479,7 @@ function youPage({ profile }) {
     line('again', 'Past connections', 'Second chances', '#/past'),
     line('bell', 'Notifications', 'Updates on your journey', '#/updates'),
     line('download', 'Your data', 'Download a copy or delete your account', '#/account'),
+    line('book', 'Terms, privacy and contact', 'Our promises, and how to reach us', '#/legal'),
     isInstalled() ? null : line('phone', 'Add Unveiled to your home screen', 'Open it like an app, full screen', '#/install'),
     havenLink(),
     h('button', { class: 'ghost', onclick: act(async () => { await api('POST', '/v1/auth/logout'); store.clearAll(); }, { message: 'Signed out. Until next time.', go: '#/' }) }, 'Sign out'));

@@ -6,7 +6,7 @@
 //  - Haven entries are never joined with discovery, matching or notifications.
 
 import { POLLS, POLL_MIN_RESPONSES, WRITING_KINDS, HAVEN_KINDS } from '../../../packages/domain/src/index.ts';
-import { hasMoneyRequest, MONEY_MESSAGE } from '../../../packages/validation/src/index.ts';
+import { breaksConduct, CONDUCT_MESSAGE, hasMoneyRequest, MONEY_MESSAGE } from '../../../packages/validation/src/index.ts';
 import type { RouteHelpers, Handler } from './route-types.ts';
 import { HttpError } from './route-types.ts';
 
@@ -164,6 +164,7 @@ export function exploreRoutes(h: RouteHelpers): Record<string, Handler> {
       // After a mutual unveiling, these two members may exchange contact details voluntarily — only with each
       // other (send_message checks both grants). Money requests are still blocked.
       if (hasMoneyRequest(body)) throw new HttpError(422, 'screened', MONEY_MESSAGE);
+      if (breaksConduct(body)) throw new HttpError(422, 'screened', CONDUCT_MESSAGE);
       const [row] = await q<{ send_message: string }>(`SELECT send_message($1, $2)`, [actor.accountId, body]);
       send(ctx.res, 201, { id: row!.send_message });
     },

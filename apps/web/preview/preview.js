@@ -183,7 +183,7 @@ async function handle(method, path, body, headers = {}) {
     case 'GET /v1/me/notifications': return ok({ notifications: S.notifications.slice(0, 30) });
     case 'POST /v1/me/notifications/read': S.notifications.forEach((n) => { n.read = true; }); return ok({ ok: true });
     // The preview is a test version: it must not promise a safety team.
-    case 'GET /v1/config': return ok({ staging: true, inviteRequired: false, passwordReset: false });
+    case 'GET /v1/config': return ok({ staging: true, inviteRequired: false, passwordReset: false, legal: { draft: true } });
     case 'GET /v1/me/profile': return S.profile ? ok(S.profile) : fail(404, 'No profile yet.');
     case 'PUT /v1/me/profile': S.profile = { ...body }; return ok({ saved: true });
     case 'PUT /v1/me/matching': S.prefs = body; return ok({ saved: true });
