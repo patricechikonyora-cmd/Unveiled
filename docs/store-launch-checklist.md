@@ -41,9 +41,9 @@ Choose the account type before paying. A new **personal** Google Play account mu
 | Adults only | Both | Sign-up checks date of birth. Identity checks are done by staff by hand; no provider is connected |
 | Live server | Both | **Not set up.** The software is ready and refuses to open to the public with unfinished legal details |
 | Demo account for the reviewer | Both | Make one on the live server |
-| Store text, pictures, data safety answers | Google | Drafted in `docs/store/` |
+| Store text, pictures, data safety answers | Google | Drafted in `docs/store/`, for both stores |
 | Right to use the couple's photograph in advertising | Both | **Please confirm** |
-| iPhone app | Apple | Not started |
+| iPhone app | Apple | Built; see `docs/store/iphone-release.md` for tests and risks. Not signed: needs an Apple account |
 
 ## What a lawyer should look at
 
