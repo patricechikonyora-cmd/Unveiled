@@ -8,11 +8,16 @@ Code: `apps/ios` (Swift, no third-party code). Two editions, as on Android:
 **Apple does not allow an app to be put on a real iPhone from a file, as Android does.** Until there is a paid Apple
 Developer account, try it on an iPhone through the live preview in Safari: Share, then Add to Home Screen.
 
-## What is tested automatically
+## What is tested
 
-On a virtual iPhone: every main screen, real touches, typing, swipe back, the save sheet, sign-in against the
+On a virtual iPhone: the main screens, real touches, typing, swipe back, the save sheet, sign-in against the
 server software, staying signed in, deleting an account, and the no-connection screen. The version for real phones is
 built too, unsigned. Not tested: real iPhones, VoiceOver, and signing.
+Discovery Rooms and The Haven still need a picture check on iPhone at the next run.
+
+These tests need a Mac, which uses GitHub's free allowance quickly: a full run costs about US$1.80 of the US$12 a month.
+So they never start by themselves. Add the label `test-iphone` to a pull request, or start **iPhone** from the Actions tab.
+In GitHub's billing settings, keep a budget with "Stop usage when budget limit is reached" so that nothing is ever charged.
 
 ## Before the first App Store build
 
