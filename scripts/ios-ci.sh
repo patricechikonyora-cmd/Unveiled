@@ -17,7 +17,7 @@ common=(-project Unveiled.xcodeproj -destination "id=$phone" -derivedDataPath bu
 run() { name=$1; shift; echo "== $name"; set +e; xcodebuild "$@" > "$out/$name.log" 2>&1; code=$?; set -e; if [ $code != 0 ]; then grep -E "error:|failed|Never true|^Page:|\*\* " "$out/$name.log" | sort -u | head -40; fi; return $code; }
 
 photos() { # copies the pictures a test took out of its result file
-  rm -rf /tmp/att; xcrun xcresulttool export attachments --path "$1" --output-path /tmp/att || return 0
+  rm -rf /tmp/att; xcrun xcresulttool export attachments --path "$1" --output-path /tmp/att > /dev/null || return 0
   python3 - "$out/screenshots" <<'PY' || true
 import json,re,shutil,sys
 for t in json.load(open('/tmp/att/manifest.json')):

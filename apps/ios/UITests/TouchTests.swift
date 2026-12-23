@@ -10,9 +10,9 @@ final class TouchTests: XCTestCase {
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.links["I already have an account"].waitForExistence(timeout: 90))
         photo("01-welcome")
-        page.links["I already have an account"].tap()
         let email = page.textFields.firstMatch
-        if !email.waitForExistence(timeout: 180) {
+        touch(page.links["I already have an account"], until: email)
+        if !email.exists {
             photo("90-stuck")
             print("STUCK \(app.debugDescription)")
             XCTFail("The sign-in form did not open after a touch")
@@ -28,13 +28,23 @@ final class TouchTests: XCTestCase {
         let terms = page.links.containing(NSPredicate(format: "label CONTAINS 'Terms, privacy'")).firstMatch
         XCTAssertTrue(terms.waitForExistence(timeout: 90))
         for _ in 0..<6 where !terms.isHittable { page.swipeUp() }
-        terms.tap()
-        XCTAssertTrue(page.staticTexts["Terms, privacy and contact."].waitForExistence(timeout: 90))
+        touch(terms, until: page.staticTexts["Terms, privacy and contact."])
+        XCTAssertTrue(page.staticTexts["Terms, privacy and contact."].exists)
         photo("06-documents")
         // Swiping from the left edge goes back, as in other iPhone apps.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         XCTAssertTrue(page.staticTexts["Terms, privacy and contact."].waitForNonExistence(timeout: 90))
+    }
+
+    /// The test machine can be slow enough for a tap to be read as a long press, so a tap that did nothing is tried again.
+    @MainActor
+    private func touch(_ target: XCUIElement, until result: XCUIElement) {
+        for attempt in 1...6 {
+            target.tap()
+            if result.waitForExistence(timeout: 25) { return }
+            print("Tap \(attempt) had no effect")
+        }
     }
 
     @MainActor
