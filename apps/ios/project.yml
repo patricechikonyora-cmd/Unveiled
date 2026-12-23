@@ -1,0 +1,77 @@
+# The Xcode project is generated from this file with XcodeGen (`xcodegen` in this folder), so it stays readable.
+name: Unveiled
+options:
+  bundleIdPrefix: com.evervowweddings
+  deploymentTarget: { iOS: "16.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"          # iPhone
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""                 # filled in by the release workflow
+    SERVER_URL: ""                       # the live server, e.g. https://app.example.com
+targets:
+  # The whole app with fictional people and no server. Never goes to a store.
+  UnveiledPreview:
+    type: application
+    platform: iOS
+    sources:
+      - { path: App, excludes: ['*.plist'] }
+      - { path: build/previewAssets, type: folder, buildPhase: resources, optional: true }
+    preBuildScripts:
+      - { name: Bundle the preview, script: 'bash "$SRCROOT/../../scripts/build-preview.sh" "$SRCROOT/build/previewAssets"', basedOnDependencyAnalysis: false }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evervowweddings.unveiled.preview
+        PRODUCT_NAME: UnveiledPreview
+        APP_DISPLAY_NAME: Unveiled Preview
+        INFOPLIST_FILE: App/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: PREVIEW
+  # The real app, connected to the live server.
+  Unveiled:
+    type: application
+    platform: iOS
+    sources: [{ path: App, excludes: ['*.plist'] }]
+    preBuildScripts:
+      - name: Check the server address
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Release ]; then case "$SERVER_URL" in https://?*) ;; *) echo "error: The store version needs the live server: SERVER_URL=https://..."; exit 1;; esac; fi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evervowweddings.unveiled
+        PRODUCT_NAME: Unveiled
+        APP_DISPLAY_NAME: Unveiled
+        INFOPLIST_FILE: App/Info.plist
+      configs:
+        Debug: { INFOPLIST_FILE: App/Info-Test.plist }
+  PreviewTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests, PreviewTests]
+    dependencies: [{ target: UnveiledPreview }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES", SWIFT_ACTIVE_COMPILATION_CONDITIONS: PREVIEW } }
+  PreviewTouchTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: UnveiledPreview }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+  StoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests, StoreTests]
+    dependencies: [{ target: Unveiled }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+schemes:
+  UnveiledPreview:
+    build: { targets: { UnveiledPreview: all } }
+    test: { targets: [PreviewTests, PreviewTouchTests] }
+  Unveiled:
+    build: { targets: { Unveiled: all } }
+    test: { targets: [StoreTests] }

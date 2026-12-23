@@ -251,10 +251,11 @@ test('polish: drawn icons everywhere, password reveal, a second tap for what can
   assert.equal(await page.getAttribute('#password', 'type'), 'password');
   await page.click('button[type="submit"]');
   await page.waitForSelector('nav.tabs a');
-  for (const route of ['explore', 'you', 'rooms', 'haven', 'how', 'profile', 'journey']) {
+  for (const route of ['explore', 'you', 'rooms', 'haven', 'how', 'profile', 'journey', 'account', 'letters', 'journal', 'pulse']) {
     await page.goto(`${base}/app/#/${route}`);
     await page.waitForFunction((r: string) => location.hash === `#/${r}` && !document.querySelector('main[aria-busy]') && document.querySelector('main h1'), route);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${route} fits a 360 px phone`);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]), select, textarea')].filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.outerHTML.slice(0, 80))), [], `${route}: small lettering in a box makes iPhones zoom in`);
   }
   await page.goto(base + '/app/#/safety');
   await page.waitForSelector('text=no safety team is on duty');
