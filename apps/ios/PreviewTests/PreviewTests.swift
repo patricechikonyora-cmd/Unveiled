@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class PreviewTests: XCTestCase {
     func testEveryMainScreenWorks() async throws {
-        let p = try Page()
+        let p = try await Page()
         try await p.see("Intentionally.")
         try await p.until("parseFloat(getComputedStyle(document.querySelector('.welcome-mark')).top)>20")
         XCTAssertEqual(p.app.preferredStatusBarStyle, .lightContent, "white status bar on the welcome photograph")

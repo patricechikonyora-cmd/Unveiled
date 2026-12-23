@@ -1,14 +1,17 @@
 name: iPhone
 # Builds both editions of the iPhone app and tests them on a virtual iPhone. Nothing is sent to Apple.
-# Mac machines use up the free build allowance about ten times faster, so this runs only when the iPhone app itself changes.
+# Mac machines use up the free build allowance about ten times faster than others (a full run costs about US$1.80 of the
+# US$12 a month), so this never starts by itself. Start it from the Actions tab, or add the label "test-iphone" to a pull
+# request ("test-iphone-screens" runs only the screens test).
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['apps/ios/**', 'scripts/ios-ci.sh', 'scripts/mac-tools.sh', '.github/workflows/ios.yml']
+    types: [labeled]
 concurrency: { group: 'ios-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   iphone:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'test-iphone')
     runs-on: macos-26-intel   # the Apple-chip machines were too busy to take the job (December 2026)
     timeout-minutes: 40
     steps:
@@ -28,6 +31,7 @@ jobs:
           nohup node scripts/demo.ts > /tmp/demo.log 2>&1 & echo $! > /tmp/demo.pid
           for i in $(seq 1 60); do curl -fsS http://localhost:8080/v1/health && exit 0; sleep 1; done; cat /tmp/demo.log; exit 1
       - name: Build and test
+        env: { ONLY: "${{ github.event.label.name == 'test-iphone-screens' && 'screens' || '' }}" }
         run: ./scripts/ios-ci.sh
       - if: always()
         uses: actions/upload-artifact@v4
@@ -36,7 +40,7 @@ jobs:
   # Keeps only the newest iPhone screenshots on the "ios-preview" branch.
   save:
     needs: iphone
-    if: always() && github.event.pull_request.head.repo.fork != true
+    if: always() && needs.iphone.result != 'skipped' && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

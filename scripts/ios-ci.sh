@@ -26,6 +26,10 @@ for t in json.load(open('/tmp/att/manifest.json')):
         if m: shutil.copy('/tmp/att/'+a['exportedFileName'],f'{sys.argv[1]}/{m[1]}.png')
 PY
 }
+if [ "${ONLY:-}" = screens ]; then
+  run preview test -scheme UnveiledPreview "${common[@]}" -only-testing:PreviewTests -resultBundlePath "$out/preview.xcresult" || bad=1
+  photos "$out/preview.xcresult"; exit "${bad:-0}"
+fi
 # Real touches first. Apple's touch robot waits for a still screen, so the test phone uses the "Reduce Motion" setting.
 xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
 if ! run touch test -scheme UnveiledPreview "${common[@]}" -only-testing:PreviewTouchTests -resultBundlePath "$out/touch.xcresult"; then

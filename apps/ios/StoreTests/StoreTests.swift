@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class StoreTests: XCTestCase {
     func testSignInStaysSignedInAndDeletes() async throws {
-        let p = try Page()
+        let p = try await Page()
         try await p.see("Intentionally.")
         try await signIn(p)
         try await p.see("Your connection space")

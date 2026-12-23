@@ -11,9 +11,14 @@ import XCTest
 final class Page {
     let app: AppViewController
 
-    init() throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        app = try XCTUnwrap(scene.windows.compactMap { $0.rootViewController as? AppViewController }.first)
+    /// A test can start a moment before the app has put its window on the screen.
+    init() async throws {
+        func find() -> AppViewController? {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+                .compactMap { $0.rootViewController as? AppViewController }.first { $0.isViewLoaded }
+        }
+        for _ in 0..<120 where find() == nil { try await Task.sleep(nanoseconds: 250_000_000) }
+        app = try XCTUnwrap(find())
     }
 
     func js(_ code: String) async -> String {
