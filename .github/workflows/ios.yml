@@ -4,22 +4,26 @@ name: iPhone
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['apps/ios/**', 'scripts/ios-ci.sh', '.github/workflows/ios.yml']
+    paths: ['apps/ios/**', 'scripts/ios-ci.sh', 'scripts/mac-tools.sh', '.github/workflows/ios.yml']
 concurrency: { group: 'ios-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   iphone:
     runs-on: macos-26-intel   # the Apple-chip machines were too busy to take the job (December 2026)
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Tools
-        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen postgresql@16
-      - name: Start the demo server (fictional members)
+        timeout-minutes: 4
         run: |
-          export PGBIN="$(brew --prefix postgresql@16)/bin" PATH="$(brew --prefix postgresql@16)/bin:$PATH" LC_ALL=en_US.UTF-8
+          ./scripts/mac-tools.sh /tmp/tools with-postgres
+          echo /tmp/tools/xcodegen/bin >> "$GITHUB_PATH"; echo /tmp/tools/postgres/bin >> "$GITHUB_PATH"
+      - name: Start the demo server (fictional members)
+        timeout-minutes: 4
+        run: |
+          export PGBIN=/tmp/tools/postgres/bin LC_ALL=en_US.UTF-8
           npm ci
           nohup node scripts/demo.ts > /tmp/demo.log 2>&1 & echo $! > /tmp/demo.pid
           for i in $(seq 1 60); do curl -fsS http://localhost:8080/v1/health && exit 0; sleep 1; done; cat /tmp/demo.log; exit 1
