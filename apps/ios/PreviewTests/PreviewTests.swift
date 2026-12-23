@@ -15,11 +15,14 @@ final class PreviewTests: XCTestCase {
         try await p.tap("button[type=submit]")
         try await p.see("Your connection space") // opens on My connection, not Pulse
         XCTAssertEqual(p.app.preferredStatusBarStyle, .darkContent)
+        var n = 10
         for (hash, text) in [("#/explore", "explore"), ("#/rooms", "discover"), ("#/haven", "haven"), ("#/journey", "journey"), ("#/you", "Terms, privacy and contact"),
                              ("#/legal/terms", "Draft."), ("#/legal/privacy", "What we collect"), ("#/safety", "Report a concern"), ("#/pulse", "energy")] {
             try await p.go(hash, text)
             let wide = await p.js("document.documentElement.scrollWidth>innerWidth")
             XCTAssertEqual(wide, "false", "\(hash) fits the phone")
+            try await photo(p, "\(n)-" + hash.dropFirst(2).replacingOccurrences(of: "/", with: "-"))
+            n += 1
         }
         // Downloading your data opens the iPhone's own save sheet.
         try await p.go("#/account", "Delete my account")
@@ -27,6 +30,17 @@ final class PreviewTests: XCTestCase {
         for _ in 0..<40 where p.app.presentedViewController == nil { try await Task.sleep(nanoseconds: 250_000_000) }
         XCTAssertTrue(p.app.presentedViewController is UIActivityViewController)
         p.app.dismiss(animated: false)
+    }
+
+    private func photo(_ p: Page, _ name: String) async throws {
+        try await p.until("!document.querySelector('main[aria-busy]')")
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        let window = try XCTUnwrap(p.app.view.window)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let shot = XCTAttachment(image: image)
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testOnlyOurOwnAddressOpensInside() {

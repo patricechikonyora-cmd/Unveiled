@@ -16,15 +16,24 @@ xcrun simctl bootstatus "$phone" -b
 common=(-project Unveiled.xcodeproj -destination "id=$phone" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO)
 run() { name=$1; shift; echo "== $name"; set +e; xcodebuild "$@" > "$out/$name.log" 2>&1; code=$?; set -e; if [ $code != 0 ]; then grep -E "error:|failed|Never true|^Page:|\*\* " "$out/$name.log" | sort -u | head -40; fi; return $code; }
 
-run preview test -scheme UnveiledPreview "${common[@]}" -resultBundlePath "$out/preview.xcresult" || bad=1
-xcrun xcresulttool export attachments --path "$out/preview.xcresult" --output-path /tmp/att || true
-python3 - "$out/screenshots" <<'PY' || true
+photos() { # copies the pictures a test took out of its result file
+  rm -rf /tmp/att; xcrun xcresulttool export attachments --path "$1" --output-path /tmp/att || return 0
+  python3 - "$out/screenshots" <<'PY' || true
 import json,re,shutil,sys
 for t in json.load(open('/tmp/att/manifest.json')):
     for a in t['attachments']:
-        n=a.get('suggestedHumanReadableName',a['exportedFileName']); m=re.match(r'(\d\d-[a-z]+)',n)
+        m=re.match(r'(\d\d-[a-z-]*[a-z])',a.get('suggestedHumanReadableName',''))
         if m: shutil.copy('/tmp/att/'+a['exportedFileName'],f'{sys.argv[1]}/{m[1]}.png')
 PY
+}
+# Real touches first. Apple's touch robot waits for a still screen, so the test phone uses the "Reduce Motion" setting.
+xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+if ! run touch test -scheme UnveiledPreview "${common[@]}" -only-testing:PreviewTouchTests -resultBundlePath "$out/touch.xcresult"; then
+  photos "$out/touch.xcresult"; grep -A70 '^STUCK' "$out/touch.log" | cut -c1-160 || true; grep -E "^ +t = " "$out/touch.log" | tail -40; exit 1
+fi
+photos "$out/touch.xcresult"
+run preview test -scheme UnveiledPreview "${common[@]}" -only-testing:PreviewTests -resultBundlePath "$out/preview.xcresult" || bad=1
+photos "$out/preview.xcresult"
 run store test -scheme Unveiled "${common[@]}" SERVER_URL=http://localhost:8080 -only-testing:StoreTests/StoreTests || bad=1
 kill "$(cat /tmp/demo.pid)" || true
 run offline test -scheme Unveiled "${common[@]}" SERVER_URL=http://localhost:8080 -only-testing:StoreTests/OfflineTests || bad=1
