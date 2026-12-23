@@ -33,8 +33,10 @@ public class PreviewTest {
             p.photo(String.format("%02d-%s", n++, s[0].substring(2).replace('/', '-')));
         }
         // The back button goes back through the app, not out of it.
-        p.go("#/you", "Sign out");
-        p.go("#/account", "Delete my account");
+        p.touch("nav.tabs a[href='#/you']");
+        p.see("Sign out");
+        p.touch("a[href='#/account']");
+        p.see("Delete my account");
         p.in.runOnMainSync(() -> p.app.onBackPressed());
         p.until("location.hash==='#/you'");
         // Nothing outside the app can load inside it.

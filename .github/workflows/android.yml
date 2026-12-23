@@ -56,3 +56,22 @@ jobs:
             shots/
             apps/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk
             apps/android/app/build/reports/lint-results-storeDebug.txt
+
+  # Keeps only the newest preview app and its screenshots on the "android-preview" branch, to download on a phone.
+  save:
+    needs: android
+    if: always() && github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: out }
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir save && cd save && git init -qb android-preview
+          cp ../out/apps/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk unveiled-preview.apk
+          mkdir screenshots && cp ../out/shots/*.png screenshots/ || true
+          printf '# Unveiled Preview for Android\n\nThe newest preview build: the whole app with fictional people, no server. Built from %s. Tests on the virtual phone: %s.\n' "$GITHUB_SHA" "${{ needs.android.result }}" > README.md
+          git add -A && git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Preview build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-preview

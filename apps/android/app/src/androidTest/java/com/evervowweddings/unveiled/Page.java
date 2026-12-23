@@ -42,6 +42,24 @@ final class Page {
         js("document.querySelector(" + quote(css) + ").click()");
     }
 
+    /** Touches the screen where the element is, as a finger would. Android's back button only counts pages opened this way. */
+    void touch(String css) throws Exception {
+        until("!!document.querySelector(" + quote(css) + ")");
+        js("document.querySelector(" + quote(css) + ").scrollIntoView({block:'center'})");
+        Thread.sleep(600);
+        String at = js("(r=>Math.round((r.left+r.width/2)*devicePixelRatio)+' '+Math.round((r.top+r.height/2)*devicePixelRatio))(document.querySelector(" + quote(css) + ").getBoundingClientRect())").replace("\"", "");
+        int[] origin = new int[2];
+        in.runOnMainSync(() -> app.web.getLocationOnScreen(origin));
+        float x = origin[0] + Float.parseFloat(at.split(" ")[0]), y = origin[1] + Float.parseFloat(at.split(" ")[1]);
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+            android.view.MotionEvent e = android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), action, x, y, 0);
+            in.sendPointerSync(e);
+            e.recycle();
+            Thread.sleep(60);
+        }
+    }
+
     void go(String hash, String text) throws Exception { js("location.hash=" + quote(hash)); see(text); }
 
     void type(String css, String value) throws Exception {
