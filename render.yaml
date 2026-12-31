@@ -1,26 +1,25 @@
-# Render Blueprint for the private staging environment. Creating it in Render does not deploy anything public:
-# sign-up needs the invite code, search engines are told not to index, and secrets are entered in Render's
-# dashboard (sync: false), never in this file. See docs/deploy/staging-runbook.md.
+# Render Blueprint for the invite-only test, on Render's FREE plan. Nobody can join without the invite code, search
+# engines are told not to index it, and secrets are entered in Render's dashboard (sync: false), never in this file.
+# Free plan limits: the app sleeps after 15 quiet minutes, and the database expires after 30 days with no backups.
+# To keep it running (about $15 a month): change the two `plan: free` lines to `0.5c-512mb` and `0.1c-256mb`.
+# Steps: docs/deploy/website-launch.md
 services:
   - type: web
-    name: unveiled-staging
+    name: unveiled-test
     runtime: docker
-    plan: 0.5c-512mb            # Render "Starter": always on, 512 MB
+    plan: free
     region: virginia
     branch: staging             # deploys only what is merged into the staging branch
     autoDeployTrigger: checksPass  # and only after GitHub's tests pass
     healthCheckPath: /v1/health
-    preDeployCommand: node scripts/migrate.ts
-    domains:
-      - unveiled-staging.evervowweddings.com
     envVars:
       - key: APP_ENV
         value: staging
-      - key: PUBLIC_URL
-        value: https://unveiled-staging.evervowweddings.com
+      - key: MIGRATE_ON_START   # the free plan has no separate database step
+        value: "yes"
       - key: DATABASE_URL
         fromDatabase:
-          name: unveiled-staging-db
+          name: unveiled-test-db
           property: connectionString
       - key: SESSION_PEPPER
         generateValue: true     # random 256-bit secret, created once by Render
@@ -28,18 +27,16 @@ services:
         value: "0"
       - key: INVITE_CODE        # the code you give testers (8+ characters)
         sync: false
-      - key: POSTMARK_SERVER_TOKEN
+      - key: FIRST_ADMIN_EMAIL  # your staff login, created the first time the app starts
         sync: false
-      - key: MAIL_FROM          # e.g. Unveiled <hello@evervowweddings.com>
+      - key: FIRST_ADMIN_PASSWORD  # 12+ characters
         sync: false
-      - key: SENTRY_DSN
-        sync: false
-      - key: ANTHROPIC_API_KEY  # optional: leave empty for reviewed Discovery questions only
-        sync: false
+      # Optional, added later in Render's Environment page: PUBLIC_URL (your own address), POSTMARK_SERVER_TOKEN and
+      # MAIL_FROM (password reset emails), SENTRY_DSN (fault reports), ANTHROPIC_API_KEY (adaptive questions).
 
 databases:
-  - name: unveiled-staging-db
-    plan: 0.1c-256mb            # Render "Basic 256 MB"
+  - name: unveiled-test-db
+    plan: free
     region: virginia
     postgresMajorVersion: "16"
     ipAllowList: []             # reachable only from the Unveiled service, not the internet
