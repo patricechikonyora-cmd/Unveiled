@@ -1,6 +1,7 @@
 // Dependency-free input validation shared by web, mobile, admin and the API.
 // The server always re-validates; client-side use is for convenience only.
 
+import { breaksConduct, CONDUCT_MESSAGE } from './conduct.ts';
 import { isAdult, RELATIONSHIP_INTENTS, type RelationshipIntent, type Result } from '../../domain/src/index.ts';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -98,6 +99,8 @@ export function validateProfileInput(raw: unknown, today: Date = new Date()): Re
     else about = r['about'].trim();
   }
 
+  // The other member sees these after unveiling (the first name also in Pulse).
+  if ([firstName, city, gender, about ?? ''].some((t) => typeof t === 'string' && breaksConduct(t))) errors.push(CONDUCT_MESSAGE);
   if (errors.length) return { ok: false, errors };
   const value: ProfileInput = {
     firstName,
@@ -112,4 +115,5 @@ export function validateProfileInput(raw: unknown, today: Date = new Date()): Re
   return { ok: true, value };
 }
 export * from './letters.ts';
+export * from './conduct.ts';
 export * from './identity.ts';

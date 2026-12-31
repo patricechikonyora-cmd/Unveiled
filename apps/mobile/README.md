@@ -1,14 +1,6 @@
-# Unveiled native apps (foundation)
+# Native apps
 
-The native iOS and Android apps are planned as React Native (Expo). See `docs/decisions/0005-native-apps.md`.
+- **Android:** built. See `apps/android` and `docs/store/android-release.md`.
+- **iPhone:** not started. It needs an Apple Developer account and a Mac build machine.
 
-What exists today:
-- `packages/api-client` — the typed client the apps will use.
-- Device registration for push (`POST /v1/me/devices`).
-- Live updates (`GET /v1/me/events`) and content-free notifications.
-
-What is needed before this folder holds an app: npm access to scaffold Expo, Apple/Google developer accounts,
-push credentials, and owner approval. Nothing here is submitted to any store.
-
-Shared contracts also live in `packages/api-contracts`. Store session tokens in the platform's secure storage
-(Keychain / Keystore), and keep notifications free of sensitive content on lock screens.
+`packages/api-client` and device registration (`POST /v1/me/devices`) are ready for phone notifications, which are not built.

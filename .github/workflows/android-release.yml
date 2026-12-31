@@ -1,0 +1,45 @@
+name: Android store build
+# Started by hand only. Makes the signed file that is uploaded to Google Play. It does not upload anything.
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: Address of the live server, for example https://app.evervowweddings.com
+        required: true
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Check the live server is ready
+        env: { SERVER: '${{ inputs.server_url }}' }
+        run: |
+          curl -fsS "$SERVER/v1/config" | tee /tmp/config.json
+          grep -q '"staging":false' /tmp/config.json || { echo '::error::That address is still a test version.'; exit 1; }
+          grep -q '"draft":false' /tmp/config.json || { echo '::error::The legal pages are still drafts.'; exit 1; }
+          for p in terms privacy child-safety delete-account contact; do curl -fsS -o /dev/null "$SERVER/legal/$p"; done
+      - name: Build and sign
+        working-directory: apps/android
+        env:
+          SERVER: ${{ inputs.server_url }}
+          KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.jks
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo '::error::Add the upload key first (docs/store/android-release.md).'; exit 1; }
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$UPLOAD_KEYSTORE"
+          gradle --console=plain -PbuildNumber=${{ github.run_number }} -PserverUrl="$SERVER" bundleStoreRelease
+          jarsigner -verify app/build/outputs/bundle/storeRelease/app-store-release.aab | grep -q 'jar verified'
+          rm -f "$UPLOAD_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        with: { name: unveiled-google-play, path: apps/android/app/build/outputs/bundle/storeRelease/app-store-release.aab, retention-days: 30 }

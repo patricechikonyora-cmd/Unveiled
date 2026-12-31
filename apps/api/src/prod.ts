@@ -4,7 +4,9 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi } from './server.ts';
-import { PsqlDb } from './db.ts';
+import { PgDb } from './pg-db.ts';
+import { startJobs } from './jobs.ts';
+import { productionProblems, type LegalSettings } from './legal.ts';
 import { PostmarkMailer, SentryReporter } from './services.ts';
 import { AnthropicDiscoveryAI } from '../../../packages/discovery/src/index.ts';
 
@@ -23,6 +25,14 @@ if (staging && (!inviteCode || inviteCode.length < 8)) problems.push('INVITE_COD
 const postmarkToken = env('POSTMARK_SERVER_TOKEN');
 const mailFrom = env('MAIL_FROM');
 if (postmarkToken && !mailFrom) problems.push('MAIL_FROM is required when POSTMARK_SERVER_TOKEN is set');
+const optional = (key: string, value: string | undefined) => (value ? { [key]: value } : {});
+const legal: LegalSettings = {
+  draft: env('LEGAL_REVIEWED') !== 'yes',
+  ...optional('entity', env('LEGAL_ENTITY')), ...optional('address', env('LEGAL_ADDRESS')), ...optional('email', env('CONTACT_EMAIL')),
+  ...optional('safetyName', env('SAFETY_CONTACT_NAME')), ...optional('safetyEmail', env('SAFETY_CONTACT_EMAIL')),
+};
+// The public version never opens with unfinished legal pages or nobody named for safety.
+if (!staging) problems.push(...productionProblems(legal), ...(postmarkToken ? [] : ['POSTMARK_SERVER_TOKEN: without email, members cannot reset a password']));
 if (problems.length) {
   console.error(`Unveiled cannot start:\n- ${problems.join('\n- ')}`);
   process.exit(1);
@@ -33,8 +43,13 @@ const sentryDsn = env('SENTRY_DSN');
 const aiKey = env('ANTHROPIC_API_KEY');
 const hops = Number(env('TRUSTED_PROXY_HOPS') ?? 0);
 
+const db = new PgDb(url!);
+const errorReporter = sentryDsn ? new SentryReporter(sentryDsn, environment) : undefined;
+startJobs(db, (e, job) => { console.error(`Job failed: ${job}`); errorReporter?.report(e, { method: 'JOB', route: job }); });
+
 createApi({
-  db: new PsqlDb(url!),
+  db,
+  legal,
   sessionPepper: pepper!,
   secureCookies: true,
   sessionTtlHours: Number(env('SESSION_TTL_HOURS') ?? 72),
@@ -44,7 +59,7 @@ createApi({
   publicUrl: publicUrl!,
   ...(inviteCode ? { inviteCode } : {}),
   ...(postmarkToken ? { mailer: new PostmarkMailer(postmarkToken, mailFrom!) } : {}),
-  ...(sentryDsn ? { errorReporter: new SentryReporter(sentryDsn, environment) } : {}),
+  ...(errorReporter ? { errorReporter } : {}),
   ...(aiKey ? { discoveryAI: new AnthropicDiscoveryAI(aiKey, env('DISCOVERY_MODEL') ?? 'claude-haiku-5-5') } : {}),
 }).listen(Number(env('PORT') ?? 8080), () => {
   console.log(`Unveiled (${environment}) listening. Email: ${postmarkToken ? 'on' : 'off'}. Error reports: ${sentryDsn ? 'on' : 'off'}. Adaptive questions: ${aiKey ? 'on' : 'off'}.`);

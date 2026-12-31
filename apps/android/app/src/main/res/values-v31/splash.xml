@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Unveiled" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/purple</item>
+        <item name="android:colorAccent">@color/purple</item>
+        <item name="android:windowBackground">@color/plum</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/plum</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/heart</item>
+    </style>
+</resources>

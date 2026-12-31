@@ -2,6 +2,7 @@
 // Every rule that matters is enforced again in the database; this layer adds authentication, validation,
 // rate limiting, content screening, privacy-safe response shapes and audit records for staff actions.
 
+import { renderLegal, type LegalSettings } from './legal.ts';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -59,6 +60,8 @@ export interface ApiConfig {
   readonly mailer?: Mailer;
   /** Public address used in emailed links, e.g. https://unveiled-staging.evervowweddings.com */
   readonly publicUrl?: string;
+  /** Contact details and draft status for the public documents at /legal/. Missing details are shown as missing. */
+  readonly legal?: LegalSettings;
   readonly errorReporter?: ErrorReporter;
 }
 
@@ -297,12 +300,14 @@ export function createApi(config: ApiConfig): Server {
 
   // ---- Routes -----------------------------------------------------------------------------------------------
 
+  const legalSettings: LegalSettings = config.legal ?? { draft: true };
   const routes: Record<string, Handler> = {
     'GET /v1/health': async ({ res }) => send(res, 200, { ok: true }),
 
     /** Public, non-secret settings the app needs before sign-in. */
     'GET /v1/config': async ({ res }) => send(res, 200, {
       staging: config.staging === true, inviteRequired: Boolean(config.inviteCode), passwordReset: Boolean(config.mailer && config.publicUrl),
+      legal: legalSettings,
     }),
 
     // Password reset. The answer is the same whether or not the address has an account, so the endpoint cannot be
@@ -633,6 +638,12 @@ export function createApi(config: ApiConfig): Server {
         }
       }
       const path = rawPath.replace(/\/+$/, '') || '/';
+      const legalPage = req.method === 'GET' ? renderLegal(path, legalSettings) : null;
+      if (legalPage) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+          'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
+        return void res.end(legalPage);
+      }
       if (req.method === 'GET' && path === '/robots.txt') {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
         return void res.end(config.staging ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nDisallow: /v1/\nDisallow: /staff/\n');

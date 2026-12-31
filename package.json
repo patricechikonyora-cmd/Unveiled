@@ -2,7 +2,7 @@
   "name": "unveiled",
   "private": true,
   "version": "0.0.0",
-  "description": "Unveiled by EverVow \u2014 guided, intentional relationship platform (monorepo).",
+  "description": "Unveiled by EverVow — guided, intentional relationship platform (monorepo).",
   "type": "module",
   "engines": {
     "node": ">=22.18.0"
@@ -21,6 +21,10 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
     "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

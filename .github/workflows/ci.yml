@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save typescript@5 @types/node@22
+      - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:db
@@ -58,6 +58,9 @@ jobs:
           curl -fsS http://127.0.0.1:8080/app/ | grep -q 'unveiled.'
           curl -fsS -o /dev/null http://127.0.0.1:8080/app/assets/welcome-couple.webp
           curl -fsS -o /dev/null http://127.0.0.1:8080/staff/
+          for p in terms privacy child-safety delete-account contact; do curl -fsS http://127.0.0.1:8080/legal/$p | grep -q 'Draft.'; done
+          # The public version must refuse to start while the legal pages and contacts are unfinished.
+          docker run --rm -e DATABASE_URL=postgres://x -e APP_ENV=production -e SESSION_PEPPER=ci-pepper-0123456789abcdef0123456789abcdef -e PUBLIC_URL=https://example.test unveiled:ci 2>&1 | grep -q 'LEGAL_ENTITY'
           curl -fsS http://127.0.0.1:8080/robots.txt | grep -q 'Disallow: /$'
           code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{"email":"a@example.test","password":"a long enough password","dateOfBirth":"1990-01-01","acceptedPolicyVersion":"2026-12"}' http://127.0.0.1:8080/v1/auth/register)
           test "$code" = 403
