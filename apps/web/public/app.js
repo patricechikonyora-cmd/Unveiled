@@ -159,10 +159,27 @@ function passwordField(attrs) {
   return h('div', { class: 'secret' }, input, eye);
 }
 
+// While the page refreshes itself, whatever is in the boxes at the very moment it is redrawn is carried over.
+let refreshing = false;
+function typedNow() {
+  const boxes = [...main.querySelectorAll('input[id], textarea[id], select[id]')].filter((el) => el.type !== 'checkbox' && el.type !== 'radio').map((el) => [el.id, el.value]);
+  const at = main.contains(document.activeElement) ? document.activeElement : null;
+  const id = at?.id, start = at?.selectionStart, end = at?.selectionEnd, y = window.scrollY;
+  return (sameView) => {
+    for (const [boxId, v] of boxes) { const el = document.getElementById(boxId); if (el && v && !el.value) el.value = v; }
+    if (!sameView) return;
+    window.scrollTo({ top: y });
+    const el = id && document.getElementById(id);
+    if (el) { el.focus({ preventScroll: true }); if (typeof start === 'number' && el.setSelectionRange) el.setSelectionRange(start, end); }
+  };
+}
+
 function show(...nodes) {
+  const restore = refreshing ? typedNow() : null;
   main.replaceChildren(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
   const view = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
-  if (view !== lastView) {
+  const sameView = view === lastView;
+  if (!sameView) {
     main.classList.remove('enter');
     void main.offsetWidth;
     main.classList.add('enter');
@@ -170,6 +187,7 @@ function show(...nodes) {
     lastView = view;
   }
   main.focus({ preventScroll: true });
+  restore?.(sameView);
   window.dispatchEvent(new Event('unveiled:rendered'));
 }
 
@@ -347,6 +365,10 @@ function authPage(mode = 'signin') {
       h('h2', {}, 'Love, beyond the obvious.'), h('p', {}, 'No swiping. One introduction at a time.'), heart(false)),
     h('h1', {}, signin ? 'Welcome back.' : 'Begin with intention.'),
     h('p', {}, 'Write first. Meet next. See each other last.'),
+    !signin && appConfig?.staging ? h('div', { class: 'card warm', role: 'note' }, h('b', {}, 'You are helping us test.'),
+      h('ul', {}, h('li', {}, 'A nickname and made-up answers are welcome. Please don’t add anything you want kept private.'),
+        h('li', {}, 'Introductions are for trying the app. No real dates are arranged, and nobody is on safety duty.'),
+        h('li', {}, 'When the test ends, every account and everything in it is deleted.'))) : null,
     form);
 }
 
@@ -1777,26 +1799,10 @@ function startLive() {
 }
 function stopLive() { live?.close(); live = null; }
 
-let refreshing = false;
 async function refreshInPlace() {
   if (refreshing || document.querySelector('button:disabled[data-busy]')) return;
-  refreshing = true;
-  try {
-    const kept = [...main.querySelectorAll('input[id], textarea[id], select[id]')]
-      .filter((el) => el.type !== 'checkbox' && el.type !== 'radio').map((el) => [el.id, el.value]);
-    const focus = document.activeElement?.id;
-    const caret = document.activeElement?.selectionStart;
-    const y = window.scrollY;
-    const before = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
-    await render();
-    for (const [id, v] of kept) { const el = document.getElementById(id); if (el && v && !el.value) el.value = v; }
-    const after = location.hash + '|' + (main.querySelector('h1')?.textContent ?? '');
-    if (before === after) {
-      window.scrollTo({ top: y });
-      const el = focus && document.getElementById(focus);
-      if (el) { el.focus({ preventScroll: true }); if (typeof caret === 'number' && el.setSelectionRange) el.setSelectionRange(caret, caret); }
-    }
-  } finally { refreshing = false; }
+  refreshing = true; // show() carries over what the member is typing
+  try { await render(); } finally { refreshing = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctxCache) refreshInPlace().catch(() => {}); });
 

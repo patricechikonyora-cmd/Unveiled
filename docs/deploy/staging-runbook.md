@@ -1,4 +1,7 @@
-# Going live on private staging
+# Going live on private staging (paid plan)
+
+> **Starting now? Use `website-launch.md`.** `render.yaml` is set to Render's free plan for the invite-only test. The steps
+> below describe the paid setup and its extra services, and use its older names and address.
 
 Staging address: **https://unveiled-staging.evervowweddings.com**. Host: Render, created from `render.yaml`.
 Expected cost: about $15 a month, for a Starter web service and a Basic 256 MB Postgres database, both in
@@ -89,13 +92,10 @@ Staff accounts, reviewed content and the audit log are kept. The script refuses 
 
 ## Known limits of staging (fix before a public beta)
 
-- **Database connection.** The server talks to Postgres through the `psql` program, one process per query.
-  That is fine for a few dozen testers; it needs a pooled driver before real traffic.
 - **Single instance.** Rate limits are kept in memory on one instance.
 - **Proxy header.** The client address for rate limiting comes from the last `X-Forwarded-For` entry
   (`TRUSTED_PROXY_HOPS=0`). Check this against Render's proxy behaviour after the first deploy.
 - **Not yet built:**
   - push notifications;
-  - native apps;
   - an ID-check provider;
   - backups beyond Render's plan defaults (check the database's backup settings in Render).

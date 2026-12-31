@@ -304,6 +304,24 @@ test('terms and privacy open over the sign-up form without losing what was typed
   await ctx.close();
 });
 
+test('a page that refreshes itself keeps every word typed while it was refreshing', async () => {
+  const { page } = await signedIn('amara@demo.test', '/app/#/safety');
+  await page.waitForSelector('#rd');
+  await page.fill('#rd', 'Typed before. ');
+  let asked!: () => void; const started = new Promise<void>((r) => { asked = r; });
+  let go!: () => void; const gate = new Promise<void>((r) => { go = r; });
+  await page.route('**/v1/me/match', async (r: { continue(): Promise<void> }) => { asked(); await gate; await r.continue(); });
+  await page.evaluate(() => { (window as unknown as { old: unknown }).old = document.querySelector('#rd'); document.dispatchEvent(new Event('visibilitychange')); });
+  await started; // the refresh is under way, waiting for the server
+  await page.focus('#rd'); await page.keyboard.press('End'); await page.keyboard.type('Typed during.');
+  go();
+  await page.waitForFunction(() => document.querySelector('#rd') && document.querySelector('#rd') !== (window as unknown as { old: unknown }).old);
+  assert.equal(await page.inputValue('#rd'), 'Typed before. Typed during.');
+  await page.keyboard.type(' And after.');
+  assert.equal(await page.inputValue('#rd'), 'Typed before. Typed during. And after.', 'the cursor stays where it was');
+  await page.context().close();
+});
+
 test('new member: sign up and complete onboarding', async () => {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await ctx.newPage();
