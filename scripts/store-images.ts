@@ -1,4 +1,4 @@
-// Makes the Google Play images in docs/store/images from the real app running on fictional data.
+// Makes the Google Play and App Store images in docs/store/images from the real app running on fictional data.
 // Usage: PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node scripts/store-images.ts
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -33,16 +33,21 @@ const app = await phone.newPage();
 const hide = () => app.addStyleTag({ content: '.preview-box,.stagingflag{display:none!important}*{animation-duration:.01s!important;animation-delay:0s!important}' });
 const settle = async () => { await app.waitForTimeout(900); await app.waitForFunction(() => !document.querySelector('main[aria-busy]')); };
 const take = async (): Promise<string> => `data:image/png;base64,${((await app.screenshot()) as Buffer).toString('base64')}`;
-const shots: Record<string, string> = {};
+const shots: Record<string, string> = {}, tall: Record<string, string> = {};
+const both = async (name: string) => {
+  await app.evaluate(() => scrollTo(0, 0)); shots[name] = await take();
+  await app.setViewportSize({ width: 390, height: 874 }); await app.waitForTimeout(150); tall[name] = await take();
+  await app.setViewportSize({ width: 390, height: 722 });
+};
 await app.goto(`${base}/app.html`); await hide(); await settle();
 await app.click('.w-secondary'); await app.fill('#email', 'you@example.test'); await app.fill('#password', 'preview password');
 await app.click('button[type="submit"]'); await app.waitForSelector('nav.tabs a'); await settle();
 for (const [name, label] of [['letters', 'Love letters'], ['date', 'The date'], ['unveiled', 'The unveiling']] as const) {
   await app.evaluate((l: string) => { ([...document.querySelectorAll('.preview-jumps button')] as HTMLButtonElement[]).find((b) => b.textContent === l)!.click(); }, label);
-  await settle(); await app.evaluate(() => scrollTo(0, 0)); shots[name] = await take();
+  await settle(); await both(name);
 }
 for (const [name, route] of [['rooms', 'explore'], ['haven', 'haven']] as const) {
-  await app.goto(`${base}/app.html#/${route}`); await settle(); await app.evaluate(() => scrollTo(0, 0)); shots[name] = await take();
+  await app.goto(`${base}/app.html#/${route}`); await settle(); await both(name);
 }
 
 // ---- 1080 x 1920 store pictures ----
@@ -71,6 +76,20 @@ for (const [i, [name, title, text, colour]] of CAPTIONS.entries()) {
     `body{width:1080px;height:1920px;overflow:hidden;background:${colour};color:#fff;text-align:center;padding-top:104px}
      h1{font:600 108px/1 Crimson;letter-spacing:-.02em}p{font:400 40px/1.35 DM;margin:26px 90px 62px;opacity:.9}
      img{width:836px;border-radius:64px 64px 0 0;border:12px solid rgba(255,255,255,.22);border-bottom:0;background-clip:padding-box}`, `phone-${i + 2}-${name}.png`);
+}
+
+// ---- App Store pictures, 1290 x 2796 (6.9-inch iPhone); Apple scales them down for the others ----
+mkdirSync(join(out, 'iphone'), { recursive: true });
+const big = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 3 });
+const wi = await big.newPage();
+await wi.goto(`${base}/app.html`); await wi.waitForSelector('.w-primary'); await wi.addStyleTag({ content: '.stagingflag{display:none!important}:root{--safe-top:59px!important;--safe-bottom:34px!important}' }); await wi.waitForTimeout(900);
+await wi.screenshot({ path: join(out, 'iphone', '1-welcome.png') });
+await page.setViewportSize({ width: 1290, height: 2796 });
+for (const [i, [name, title, text, colour]] of CAPTIONS.entries()) {
+  await compose(`<h1>${title}</h1><p>${text}</p><img src="${tall[name]}">`,
+    `body{width:1290px;height:2796px;overflow:hidden;background:${colour};color:#fff;text-align:center;padding-top:190px}
+     h1{font:600 132px/1 Crimson;letter-spacing:-.02em}p{font:400 50px/1.35 DM;margin:34px 90px 96px;opacity:.9}
+     img{width:1030px;border-radius:84px 84px 0 0;border:14px solid rgba(255,255,255,.22);border-bottom:0;background-clip:padding-box}`, `iphone/${i + 2}-${name}.png`);
 }
 
 // ---- Feature graphic (1024 x 500) and icon (512 x 512) ----

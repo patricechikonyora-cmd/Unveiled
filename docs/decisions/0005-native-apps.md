@@ -5,7 +5,7 @@ Status: changed on 23 December 2026 for Android. Store submission still needs ow
 **What changed:** the Android app is a small native shell (`apps/android`, no third-party code) that shows the approved
 member app. This keeps one approved design instead of rebuilding every screen in React Native. It adds back-button and
 system-bar behaviour, blocked screenshots, private saving of the member's data, and an offline screen. Its cost: screens are
-web-drawn, and Apple is stricter about such apps, so the iPhone app needs its own decision. The original proposal follows.
+web-drawn, and Apple is stricter about such apps, so the iPhone app (`apps/ios`, built the same way at the owner's request) carries more review risk. The original proposal follows.
 
 ## Decision
 Build the native apps with **React Native (Expo)** on top of the existing API, sharing

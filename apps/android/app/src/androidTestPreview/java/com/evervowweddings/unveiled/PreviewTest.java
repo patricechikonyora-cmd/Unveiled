@@ -24,7 +24,7 @@ public class PreviewTest {
         // The Android app opens on My connection, not Pulse.
         p.see("Your connection space");
         p.photo("02-home");
-        String[][] screens = {{"#/explore", "explore"}, {"#/rooms", "discover"}, {"#/haven", "haven"}, {"#/journey", "journey"}, {"#/you", "Terms, privacy and contact"},
+        String[][] screens = {{"#/explore", "Explore your world"}, {"#/rooms", "Discover yourself."}, {"#/haven", "How are you feeling?"}, {"#/journey", "Your journey"}, {"#/you", "Terms, privacy and contact"},
             {"#/legal/terms", "Draft."}, {"#/legal/privacy", "What we collect"}, {"#/safety", "Report a concern"}, {"#/account", "Delete my account"}, {"#/pulse", "energy"}};
         int n = 3;
         for (String[] s : screens) {
